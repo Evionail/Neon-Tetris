@@ -102,6 +102,7 @@ const notes = (freqs, gap, opts) =>
 
 const SFX = {
   ui: () => tone(520, 0.045, { type: 'triangle', to: 720, vol: 0.14 }),
+  achieve: () => notes([587.33, 880, 1174.66, 1760], 0.065, { type: 'triangle', vol: 0.36 }),
   move: () => tone(220, 0.035, { vol: 0.09 }),
   rotate: () => tone(340, 0.065, { to: 540, vol: 0.14 }),
   rotateCCW: () => tone(480, 0.065, { to: 300, vol: 0.14 }),
@@ -120,8 +121,8 @@ const SFX = {
   level: () => notes([392, 523, 659, 784, 1047], 0.075, { type: 'triangle', vol: 0.5 }),
   over: () => { boom(); notes([392, 330, 262, 196, 131], 0.14, { type: 'sawtooth', vol: 0.24 }); },
   reveal: () => tone(520, 0.055, { type: 'triangle', to: 740, vol: 0.16 }),
-  flag: () => tone(420, 0.045, { type: 'square', to: 680, vol: 0.15 }),
-  unflag: () => tone(560, 0.045, { type: 'triangle', to: 320, vol: 0.12 }),
+  flag: () => { tone(420, 0.045, { type: 'square', to: 680, vol: 0.15 }); },
+  unflag: () => { tone(560, 0.045, { type: 'triangle', to: 320, vol: 0.12 }); },
   scan: () => {
     tone(260, 0.22, { type: 'sine', to: 1320, vol: 0.3 });
     tone(520, 0.18, { type: 'triangle', to: 1040, vol: 0.2, at: ac.currentTime + 0.06 });
@@ -137,21 +138,18 @@ const SFX = {
 
 export const play = (name, arg) => { if (ac && prefs.sfx) SFX[name]?.(arg); };
 
-// ==========================================
-// SECUENCIADORES POR PISTA (RADIO NEÓN)
-// ==========================================
 const ARCADE_BASS = [110, 0, 110, 165, 98, 0, 98, 147, 87, 0, 87, 131, 98, 0, 147, 165];
 const ARCADE_LEAD = [440, 523, 0, 659, 587, 0, 494, 392, 349, 440, 0, 523, 494, 0, 587, 0];
 
 const AMBIENT_CHORDS = [
-  [110, 220, 261.63, 329.63],   // Am7
-  [87.31, 174.61, 220, 329.63], // Fmaj7
-  [73.42, 146.83, 220, 261.63], // Dm7
-  [82.41, 164.81, 196, 293.66], // Em7
+  [110, 220, 261.63, 329.63],
+  [87.31, 174.61, 220, 329.63],
+  [73.42, 146.83, 220, 261.63],
+  [82.41, 164.81, 196, 293.66],
 ];
 const AMBIENT_PINGS = { 2: 523.25, 6: 659.25, 11: 440, 14: 783.99, 19: 587.33, 23: 523.25, 28: 659.25, 30: 880 };
 
-const SYNTH_ROOTS = [73.42, 58.27, 65.41, 55.0]; // Dm - Bb - C - Am
+const SYNTH_ROOTS = [73.42, 58.27, 65.41, 55.0];
 const SYNTH_ARP = [
   [293.66, 349.23, 440, 523.25, 440, 349.23, 329.63, 293.66],
   [233.08, 293.66, 349.23, 440, 349.23, 293.66, 261.63, 233.08],
@@ -189,16 +187,10 @@ function scheduleStep(s, at) {
     const root = SYNTH_ROOTS[bar];
     const cutoff = 380 + Math.min(tempo - 1, 0.8) * 320 + (i % 4 === 0 ? 120 : 0);
 
-    // Bajo rolling synthwave con filtro cálido
     tone(root, 0.16, { type: 'sawtooth', vol: 0.42, cutoff, q: 2.2, at, out: musicBus });
-
-    // Pulso rítmico suave en negras
-    if (i % 4 === 0) {
-      tone(112, 0.14, { type: 'sine', to: 38, vol: 0.55, at, out: musicBus });
-    }
+    if (i % 4 === 0) tone(112, 0.14, { type: 'sine', to: 38, vol: 0.55, at, out: musicBus });
     if (i % 8 === 4) hat(at, 0.08);
 
-    // Arpegio cristalino filtrado
     const arpNote = SYNTH_ARP[bar][i % 8];
     if (arpNote && i % 2 === 0) {
       tone(arpNote, 0.28, { type: 'triangle', vol: 0.2, attack: 0.015, cutoff: 1450, at, out: musicBus });
@@ -208,23 +200,17 @@ function scheduleStep(s, at) {
 
   if (currentTrack === 'stealth') {
     const i = s % 16;
-    // Latido sub-grave táctico
     if (i === 0 || i === 2 || i === 8 || i === 10) {
       const f = i === 0 || i === 8 ? 82.41 : 73.42;
       tone(f, 0.16, { type: 'sine', to: f * 0.65, vol: 0.58, at, out: musicBus });
     }
-    // Hi-hats filtrados tipo reloj digital
     if (i % 2 === 1) hat(at, i === 5 || i === 13 ? 0.12 : 0.055);
 
-    // Motivo de tensión en escala frigia menor
     const m = STEALTH_MOTIF[i];
-    if (m) {
-      tone(m, 0.2, { type: 'triangle', vol: 0.22, cutoff: 820 + (tempo - 1) * 350, at, out: musicBus });
-    }
+    if (m) tone(m, 0.2, { type: 'triangle', vol: 0.22, cutoff: 820 + (tempo - 1) * 350, at, out: musicBus });
     return 0.165 / (1 + (tempo - 1) * 0.65);
   }
 
-  // Pista Arcade original (Snake / Tetris)
   const i = s % 16;
   if (ARCADE_BASS[i]) tone(ARCADE_BASS[i], 0.18, { type: 'triangle', vol: 0.85, at, out: musicBus });
   if (ARCADE_LEAD[i]) tone(ARCADE_LEAD[i], 0.1, { vol: 0.24, at, out: musicBus });
