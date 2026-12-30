@@ -1,6 +1,7 @@
-const CACHE = 'neon-arcade-v3';
+const CACHE = 'neon-arcade-v5';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'ui/app.css', 'ui/app.js', 'ui/dom.js',
-  'ui/GameScreen.js', 'core/audio.js', 'core/canvas.js', 'core/storage.js', 'games/tetris.js', 'games/snake.js',
+  'ui/GameScreen.js', 'core/audio.js', 'core/canvas.js', 'core/storage.js',
+  'games/tetris.js', 'games/snake.js', 'games/minesweeper.js',
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
   'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
   'https://unpkg.com/htm@3.1.1/dist/htm.module.js'];
