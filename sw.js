@@ -1,4 +1,4 @@
-const CACHE = 'neon-arcade-v1';
+const CACHE = 'neon-arcade-v3';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'ui/app.css', 'ui/app.js', 'ui/dom.js',
   'ui/GameScreen.js', 'core/audio.js', 'core/canvas.js', 'core/storage.js', 'games/tetris.js', 'games/snake.js',
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
@@ -12,7 +12,6 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(keys => Promise.all(keys.filter(k => k.startsWith('neon-arcade-') && k !== CACHE).map(k => caches.delete(k))))
   .then(() => self.clients.claim())));
 
-// Network-first: en desarrollo ves tus cambios al recargar; sin red responde la caché
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   e.respondWith(fetch(e.request).then(res => {
