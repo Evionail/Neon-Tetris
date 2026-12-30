@@ -99,7 +99,7 @@ function Top5List({ list, highlightId, compact = false }) {
     </ol>`;
 }
 
-export function GameScreen({ game, onExit }) {
+export function GameScreen({ game, onExit, onOpenAchievements, externalModalOpen = false }) {
   const modes = game.modes || null;
   const diffs = game.difficulties || null;
   const isPointer = game.inputMode === 'pointer';
@@ -118,6 +118,7 @@ export function GameScreen({ game, onExit }) {
   const [zoomIdx, setZoomIdx] = useState(0);
 
   const [status, setStatus] = useState('menu'); // menu | playing | paused | over | win
+  const [inspecting, setInspecting] = useState(false);
   const [pauseReason, setPauseReason] = useState(null);
   const [stats, setStats] = useState(null);
   const [touchFlagMode, setTouchFlagMode] = useState(false);
@@ -130,41 +131,41 @@ export function GameScreen({ game, onExit }) {
   const [showTopModal, setShowTopModal] = useState(false);
   const [sound, setSound] = useState({ ...audio.prefs });
 
-  const board = useRef(), preview = useRef(), stageRef = useRef(), run = useRef(null);
-  const live = useRef({ status, modeId, diffId, touchFlagMode, trackId });
-  live.current = { status, modeId, diffId, touchFlagMode, trackId };
+  const board = useRef(), preview = useRef(), stageRef = useRef(), run = useRef(null), revealTimer = useRef(null);
+  const live = useRef({ status, modeId, diffId, touchFlagMode, trackId, inspecting, externalModalOpen });
+  live.current = { status, modeId, diffId, touchFlagMode, trackId, inspecting, externalModalOpen };
 
   const boardCols = activeDiff?.cols || game.cols;
   const boardRows = activeDiff?.rows || game.rows;
   const zoomSpec = ZOOM_LEVELS[zoomIdx] || ZOOM_LEVELS[0];
   const activeTrackObj = audio.TRACKS.find(t => t.id === trackId) || audio.TRACKS[0];
 
-  // Sincroniza pista musical por defecto al cambiar de modo
-  useEffect(() => {
-    setTrackId(defaultTrackForMode);
-  }, [defaultTrackForMode]);
+  useEffect(() => () => clearTimeout(revealTimer.current), []);
 
-  useEffect(() => {
-    audio.setTrack(trackId);
-  }, [trackId]);
+  useEffect(() => { setTrackId(defaultTrackForMode); }, [defaultTrackForMode]);
+  useEffect(() => { audio.setTrack(trackId); }, [trackId]);
+  useEffect(() => { setZoomIdx(0); }, [diffId]);
 
-  // Al cambiar dificultad, restablece zoom a AUTO (o 125% opcional al usuario)
+  // Si se abre la Sala de Logros con una partida activa, pausa limpiamente
   useEffect(() => {
-    setZoomIdx(0);
-  }, [diffId]);
+    if (externalModalOpen) {
+      run.current?.engine.resetInput?.();
+      setStatus(s => (s === 'playing' ? 'paused' : s));
+    }
+  }, [externalModalOpen]);
 
   useEffect(() => {
     setRecord(isTimeRecord ? bestTime(game.id, modeId, diffId) : best(game.id, modeId));
     setLeaderboard(hasLeaderboard ? loadLeaderboard(game.id, modeId) : []);
   }, [game.id, modeId, diffId, hasLeaderboard, isTimeRecord]);
 
-  // Ctrl + rueda del ratón para hacer zoom suave en Buscaminas
   useEffect(() => {
     const el = stageRef.current;
     if (!isPointer || !el) return;
     const onWheel = e => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
+      clearTimeout(revealTimer.current);
       setZoomIdx(i => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + (e.deltaY < 0 ? 1 : -1))));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -172,6 +173,7 @@ export function GameScreen({ game, onExit }) {
   }, [isPointer]);
 
   const render = dt => {
+    if (!run.current) return;
     const { engine, fx, ctx, side } = run.current;
     if (!engine.dirty && !fx.active) return;
     engine.dirty = false;
@@ -184,11 +186,20 @@ export function GameScreen({ game, onExit }) {
     }
   };
 
+  const scheduleEndReveal = () => {
+    if (!isPointer) return;
+    clearTimeout(revealTimer.current);
+    setInspecting(true);
+    revealTimer.current = setTimeout(() => setInspecting(false), 1150);
+  };
+
   const start = (chosenModeId = live.current.modeId, chosenDiffId = live.current.diffId) => {
+    clearTimeout(revealTimer.current);
     audio.unlock();
     audio.play('ui');
     audio.setTempo(1);
     audio.setTrack(live.current.trackId);
+    setInspecting(false);
     setPauseReason(null);
     setIsNewRecord(false);
     setCanSubmitTop(false);
@@ -212,6 +223,7 @@ export function GameScreen({ game, onExit }) {
           setIsNewRecord(isNew);
         }
         setStats({ ...engine.stats });
+        scheduleEndReveal();
         setStatus('win');
         navigator.vibrate?.([60, 40, 120]);
       } else if (event === 'over') {
@@ -226,6 +238,7 @@ export function GameScreen({ game, onExit }) {
           }
         }
         setStats({ ...engine.stats });
+        scheduleEndReveal();
         setStatus('over');
         navigator.vibrate?.(180);
       }
@@ -244,20 +257,25 @@ export function GameScreen({ game, onExit }) {
     setStatus('playing');
   };
 
+  // Mantiene vivo el render tanto jugando como durante el revelado de minas / inspección post-partida
   useEffect(() => {
-    if (status !== 'playing') {
+    if (status !== 'playing' && status !== 'over' && status !== 'win') {
       run.current?.engine.resetInput?.();
       return;
     }
+    if (!run.current) return;
+
     let frame, last = performance.now();
     const loop = now => {
       const dt = Math.min(Math.max(now - last, 0), 100);
       last = now;
-      run.current.engine.tick(dt);
-      render(dt);
-      if (!run.current.engine.over || run.current.fx.active || run.current.engine.dirty) {
-        frame = requestAnimationFrame(loop);
+      if (status === 'playing') {
+        run.current.engine.tick(dt);
+      } else {
+        run.current.engine.tickPostGame?.(dt);
       }
+      render(dt);
+      frame = requestAnimationFrame(loop);
     };
     run.current.engine.dirty = true;
     frame = requestAnimationFrame(loop);
@@ -301,15 +319,22 @@ export function GameScreen({ game, onExit }) {
     });
   };
 
-  const stepZoom = delta => setZoomIdx(i => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + delta)));
+  const stepZoom = delta => {
+    clearTimeout(revealTimer.current);
+    setZoomIdx(i => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + delta)));
+  };
 
   const act = action => {
+    if (live.current.externalModalOpen) return;
     if (isPointer && action === 'zoomIn') return stepZoom(1);
     if (isPointer && action === 'zoomOut') return stepZoom(-1);
-    if (isPointer && action === 'zoomReset') return setZoomIdx(0);
+    if (isPointer && action === 'zoomReset') { clearTimeout(revealTimer.current); return setZoomIdx(0); }
     if (action === 'pause') {
       if (live.current.status === 'menu') return start();
-      if (live.current.status === 'over' || live.current.status === 'win') return !canSubmitTop && start();
+      if (live.current.status === 'over' || live.current.status === 'win') {
+        if (live.current.inspecting) return setInspecting(false);
+        return !canSubmitTop && start();
+      }
       return togglePause();
     }
     if (live.current.status === 'playing') run.current.engine.act?.(action);
@@ -317,7 +342,9 @@ export function GameScreen({ game, onExit }) {
 
   const hold = game.continuous
     ? (action, isDown) => {
-        if (live.current.status === 'playing') run.current.engine.hold?.(action, isDown);
+        if (!live.current.externalModalOpen && live.current.status === 'playing') {
+          run.current.engine.hold?.(action, isDown);
+        }
       }
     : null;
 
@@ -334,6 +361,20 @@ export function GameScreen({ game, onExit }) {
 
   const selectMode = id => { audio.unlock(); audio.play('ui'); setModeId(id); setShowTopModal(false); };
   const selectDiff = id => { audio.unlock(); audio.play('ui'); setDiffId(id); };
+
+  const openBoardInspector = () => {
+    clearTimeout(revealTimer.current);
+    audio.unlock();
+    audio.play('ui');
+    setInspecting(true);
+  };
+
+  const closeBoardInspector = () => {
+    clearTimeout(revealTimer.current);
+    audio.unlock();
+    audio.play('ui');
+    setInspecting(false);
+  };
 
   const submitTop5 = e => {
     e.preventDefault();
@@ -368,13 +409,16 @@ export function GameScreen({ game, onExit }) {
       run.current.engine.cellAction?.('flag', x, y);
     },
     onHover: (x, y) => {
-      if (live.current.status === 'playing') run.current.engine.hover?.(x, y);
+      if (live.current.status === 'playing' || live.current.inspecting) {
+        run.current?.engine.hover?.(x, y);
+      }
     },
   });
 
   const over = status === 'over';
   const won = status === 'win';
   const paused = status === 'paused';
+  const showOverlay = status !== 'playing' && !((over || won) && isPointer && inspecting);
   const combo = stats?.combo || 0;
   const overdrive = Boolean(stats?.overdrive);
   const bombQueued = Boolean(stats?.bombQueued);
@@ -401,8 +445,12 @@ export function GameScreen({ game, onExit }) {
           ${activeDiff && html`<span className="mode-pill diff-pill">${activeDiff.short}</span>`}
         </div>
         <div className="bar-actions">
-          ${(status === 'playing' || status === 'paused') && html`
-            <${Button} className="icon-btn" onClick=${() => start(modeId, diffId)} aria-label="Reiniciar partida">↻<//>
+          ${(status === 'playing' || paused || over || won) && isPointer && html`
+            <${Button} className="icon-btn" onClick=${() => start(modeId, diffId)} title="Reiniciar tablero" aria-label="Reiniciar partida">↻<//>
+          `}
+          ${onOpenAchievements && html`
+            <${Button} className="icon-btn trophy-btn" onClick=${() => { audio.unlock(); audio.play('ui'); onOpenAchievements(game.id); }}
+              title="Sala de Logros" aria-label="Ver logros">🏆<//>
           `}
           <${Button} className="icon-btn radio-btn" onClick=${cycleTrack}
             title=${`Radio Neón: ${activeTrackObj.name} (clic para cambiar)`}
@@ -481,7 +529,7 @@ export function GameScreen({ game, onExit }) {
                   <button type="button" className="zoom-btn" disabled=${zoomIdx <= 0}
                     onClick=${e => { e.currentTarget.blur(); stepZoom(-1); }} aria-label="Alejar">−</button>
                   <button type="button" className=${`zoom-val ${zoomIdx > 0 ? 'is-zoomed' : ''}`}
-                    onClick=${e => { e.currentTarget.blur(); setZoomIdx(0); }}
+                    onClick=${e => { e.currentTarget.blur(); clearTimeout(revealTimer.current); setZoomIdx(0); }}
                     title="Restablecer a vista ajustada">${zoomSpec.label}</button>
                   <button type="button" className="zoom-btn" disabled=${zoomIdx >= ZOOM_LEVELS.length - 1}
                     onClick=${e => { e.currentTarget.blur(); stepZoom(1); }} aria-label="Acercar">+</button>
@@ -500,7 +548,7 @@ export function GameScreen({ game, onExit }) {
             </div>
           </div>
 
-          ${status !== 'playing' && html`
+          ${showOverlay && html`
             <div className="overlay">
               <div className="overlay-card glass">
                 ${status === 'menu' && html`
@@ -561,6 +609,9 @@ export function GameScreen({ game, onExit }) {
                         ${hasLeaderboard && html`
                           <${Button} alt onClick=${() => setShowTopModal(true)}>Ver Top 5 Local<//>
                         `}
+                        ${onOpenAchievements && html`
+                          <${Button} className="btn-ach-link" onClick=${() => onOpenAchievements(game.id)}>🏆 Ver Logros<//>
+                        `}
                       </div>
                     `}
                 `}
@@ -592,6 +643,7 @@ export function GameScreen({ game, onExit }) {
                   `}
                   <div className="overlay-actions">
                     <${Button} onClick=${() => start(modeId, diffId)}>Jugar de nuevo<//>
+                    ${isPointer && html`<${Button} className="btn-inspect" onClick=${openBoardInspector}>👁 Ver tablero resuelto<//>`}
                     <${Button} alt onClick=${() => setStatus('menu')}>Menú / Dificultad<//>
                   </div>
                 `}
@@ -602,7 +654,11 @@ export function GameScreen({ game, onExit }) {
                   <p className="final">${isTimeRecord ? formatClockMs(stats?.elapsedMs) : (stats?.score || 0).toLocaleString('es')}</p>
                   <div className="over-meta">
                     ${isPointer
-                      ? html`<span>${activeMode?.name}</span><span>${activeDiff?.name}</span><span>Minas: ${stats?.minesLeft ?? 0}</span>`
+                      ? html`
+                        <span>${activeDiff?.name}</span>
+                        <span>Minas rest.: ${stats?.minesLeft ?? 0}</span>
+                        ${(stats?.wrongFlagsCount || 0) > 0 && html`<span className="warn-chip">✕ ${stats.wrongFlagsCount} falsa${stats.wrongFlagsCount > 1 ? 's' : ''}</span>`}
+                      `
                       : html`<span>Nivel ${stats?.level || 1}</span><span>${stats?.lines || 0} líneas</span>${stats?.durationSec > 0 && html`<span>${formatTime(stats.durationSec)}</span>`}`}
                   </div>
 
@@ -626,6 +682,7 @@ export function GameScreen({ game, onExit }) {
 
                   <div className="overlay-actions">
                     <${Button} onClick=${() => start(modeId, diffId)}>Reintentar<//>
+                    ${isPointer && html`<${Button} className="btn-inspect" onClick=${openBoardInspector}>👁 Ver dónde estaban las minas<//>`}
                     <${Button} alt onClick=${() => setStatus('menu')}>Menú / Modo<//>
                   </div>
                 `}
@@ -684,6 +741,22 @@ export function GameScreen({ game, onExit }) {
               disabled=${!stats?.empReady}
               onClick=${() => act('emp')}>⚡ EMP ${stats?.empReady ? 'YA' : `${empPct}%`}</button>
           `}
+        </div>
+      `}
+
+      ${isPointer && (over || won) && inspecting && html`
+        <div className="inspect-bar glass" role="region" aria-label="Inspección del tablero">
+          <div className="inspect-legend">
+            <strong className=${won ? 't-win' : 't-over'}>${won ? '★ VICTORIA' : '💥 REVISANDO MINAS'}</strong>
+            <span><i className="lg-dot fatal"></i>Fatal</span>
+            <span><i className="lg-dot mine"></i>Mina</span>
+            <span><i className="lg-dot ok"></i>Bandera OK</span>
+            <span><i className="lg-dot wrong"></i>✕ Falsa</span>
+          </div>
+          <div className="inspect-actions">
+            <${Button} className="icon-btn" onClick=${closeBoardInspector}>📋 Resumen<//>
+            <${Button} className="icon-btn" alt onClick=${() => start(modeId, diffId)}>↻ Reintentar<//>
+          </div>
         </div>
       `}
     </main>`;

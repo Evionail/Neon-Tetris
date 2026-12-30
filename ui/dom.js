@@ -1,7 +1,7 @@
 import htm from 'https://unpkg.com/htm@3.1.1/dist/htm.module.js';
 
 export const html = htm.bind(React.createElement);
-export const { useState, useEffect, useRef } = React;
+export const { useState, useEffect, useRef, useCallback } = React;
 
 export const Button = ({ onClick, alt, variant, className = '', children, ...rest }) => {
   const cls = ['btn', alt ? 'alt' : '', variant ? `btn-${variant}` : '', className].filter(Boolean).join(' ');

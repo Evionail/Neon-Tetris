@@ -1191,7 +1191,6 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .zoom-bar { flex-direction: column; padding: 10px; gap: 6px; border-radius: 12px; }
   .game-screen.is-pointer .board:not(.is-zoomed) { min-width: 0; }
 }
-
 /* ==========================================
    BOTÓN DE ACTUALIZACIÓN PWA
    ========================================== */
@@ -1245,3 +1244,290 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   letter-spacing: 0.1em;
   color: var(--yellow);
 }
+/* ==========================================
+   SALA DE LOGROS, TOAST Y VISOR POST-PARTIDA
+   ========================================== */
+.home-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.ach-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 238, 0, 0.45);
+  color: #fef08a;
+  font-family: Orbitron, system-ui, sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.11em;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.2s, border-color 0.2s;
+}
+.ach-hub-pill b {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 238, 0, 0.16);
+  color: var(--yellow);
+}
+.ach-hub-pill:hover {
+  border-color: var(--yellow);
+  box-shadow: 0 0 20px rgba(255, 238, 0, 0.35);
+  transform: translateY(-1px);
+}
+
+.trophy-btn { border-color: rgba(255, 238, 0, 0.5); color: var(--yellow); }
+.btn-ach-link { --c: var(--yellow); }
+.btn-inspect { --c: var(--green); }
+.warn-chip { color: #ff8800 !important; border: 1px solid rgba(255, 136, 0, 0.4); }
+
+/* Toast de logro desbloqueado en vivo */
+.ach-toast {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: 1.5px solid var(--t-color, var(--yellow));
+  box-shadow: 0 0 26px color-mix(in srgb, var(--t-color, var(--yellow)) 48%, transparent), 0 12px 28px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+  animation: toastSlide 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes toastSlide {
+  from { opacity: 0; transform: translate(-50%, -18px) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.ach-toast-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+  background: color-mix(in srgb, var(--t-color) 18%, rgba(8, 12, 24, 0.9));
+  border: 1px solid var(--t-color);
+}
+.ach-toast-body { display: flex; flex-direction: column; line-height: 1.2; }
+.ach-toast-body small { font-size: 0.62rem; letter-spacing: 0.15em; color: var(--t-color); font-weight: 700; }
+.ach-toast-body strong { font-family: Orbitron, sans-serif; font-size: 0.88rem; color: #fff; }
+
+/* Pantalla modal completa de Sala de Logros */
+.ach-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: rgba(4, 6, 15, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  animation: popIn 0.25s ease;
+}
+.ach-screen {
+  max-width: 980px;
+  width: 100%;
+  height: 100%;
+}
+.ach-counter-pill {
+  font-family: Orbitron, sans-serif;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--yellow);
+  padding: 5px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 238, 0, 0.45);
+  background: rgba(255, 238, 0, 0.1);
+}
+
+.ach-summary {
+  padding: 12px 14px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ach-summary-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ach-summary-top small { display: block; font-size: 0.62rem; letter-spacing: 0.18em; color: #94a3b8; }
+.ach-summary-top strong { font-family: Orbitron, sans-serif; font-size: 1.15rem; color: var(--blue); }
+.ach-summary-stats { display: flex; gap: 12px; font-size: 0.8rem; color: #cbd5e1; }
+.ach-summary-stats b { color: var(--yellow); font-family: Orbitron, sans-serif; }
+
+.ach-master-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.ach-master-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--blue), var(--pink), var(--yellow));
+  box-shadow: 0 0 14px var(--blue);
+  transition: width 0.35s ease;
+}
+
+.ach-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ach-tab-group { display: flex; gap: 5px; flex-wrap: wrap; }
+.ach-tab {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.6);
+  color: #94a3b8;
+  font-family: Orbitron, sans-serif;
+  font-size: 0.64rem;
+  letter-spacing: 0.07em;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.ach-tab.active {
+  border-color: var(--blue);
+  color: #fff;
+  background: rgba(0, 243, 255, 0.18);
+  box-shadow: 0 0 12px rgba(0, 243, 255, 0.28);
+}
+.ach-tab.alt.active {
+  border-color: var(--yellow);
+  color: #fef08a;
+  background: rgba(255, 238, 0, 0.16);
+  box-shadow: 0 0 12px rgba(255, 238, 0, 0.25);
+}
+
+.ach-grid-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 243, 255, 0.35) transparent;
+}
+.ach-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+  gap: 10px;
+  padding-bottom: 12px;
+}
+.ach-empty {
+  padding: 32px 18px;
+  border-radius: 14px;
+  text-align: center;
+  color: #cbd5e1;
+}
+
+.ach-card {
+  display: flex;
+  gap: 12px;
+  padding: 13px;
+  border-radius: 14px;
+  border-left: 3px solid var(--t-color);
+  transition: transform 0.18s ease, border-color 0.2s, box-shadow 0.2s;
+}
+.ach-card.is-unlocked {
+  border-color: color-mix(in srgb, var(--t-color) 65%, rgba(255, 255, 255, 0.15));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t-color) 11%, rgba(11, 16, 30, 0.9)), rgba(11, 16, 30, 0.86));
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), 0 0 16px color-mix(in srgb, var(--t-color) 20%, transparent);
+}
+.ach-card.is-locked { opacity: 0.78; }
+.ach-card:hover { transform: translateY(-2px); opacity: 1; }
+
+.ach-icon-box {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  background: rgba(5, 8, 18, 0.8);
+  border: 1px solid color-mix(in srgb, var(--t-color) 45%, transparent);
+}
+.ach-card.is-unlocked .ach-icon-box {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--t-color) 42%, transparent);
+}
+
+.ach-content { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ach-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ach-tier-badge {
+  font-family: Orbitron, sans-serif;
+  font-size: 0.56rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--t-color);
+  border: 1px solid color-mix(in srgb, var(--t-color) 55%, transparent);
+  background: color-mix(in srgb, var(--t-color) 14%, transparent);
+}
+.ach-game-tag { font-size: 0.68rem; color: #94a3b8; letter-spacing: 0.06em; }
+.ach-content h3 { font-family: Orbitron, sans-serif; font-size: 0.86rem; color: #fff; }
+.ach-content p { font-size: 0.8rem; color: #cbd5e1; line-height: 1.28; }
+
+.ach-prog-wrap { display: flex; flex-direction: column; gap: 3px; margin-top: 3px; }
+.ach-prog-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.ach-prog-bar span {
+  display: block;
+  height: 100%;
+  background: var(--t-color);
+  box-shadow: 0 0 8px var(--t-color);
+}
+.ach-prog-wrap small { font-size: 0.68rem; color: #94a3b8; }
+
+.ach-status-line { margin-top: auto; padding-top: 3px; font-family: Orbitron, sans-serif; font-size: 0.6rem; letter-spacing: 0.1em; }
+.ach-done { color: var(--green); }
+.ach-todo { color: #64748b; }
+
+/* Barra flotante de inspección de minas post-partida */
+.inspect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border-color: rgba(0, 243, 255, 0.35);
+  animation: popIn 0.2s ease;
+}
+.inspect-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+.inspect-legend strong { font-family: Orbitron, sans-serif; font-size: 0.74rem; letter-spacing: 0.08em; }
+.inspect-legend strong.t-win { color: var(--green); }
+.inspect-legend strong.t-over { color: var(--pink); }
+.inspect-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.lg-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.lg-dot.fatal { background: #ff004c; border: 1px solid #ffee00; box-shadow: 0 0 6px #ff004c; }
+.lg-dot.mine { background: rgba(255, 0, 76, 0.4); border: 1px solid #ff004c; }
+.lg-dot.ok { background: #00ff66; box-shadow: 0 0 6px #00ff66; }
+.lg-dot.wrong { background: #ff5500; box-shadow: 0 0 6px #ff5500; }
+.inspect-actions { display: flex; gap: 6px; margin-left: auto; }
