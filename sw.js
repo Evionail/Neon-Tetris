@@ -1,8 +1,8 @@
-const CACHE = 'neon-arcade-v6';
+const CACHE = 'neon-arcade-v7';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'icon.svg',
-  'ui/app.css', 'ui/app.js', 'ui/dom.js', 'ui/GameScreen.js',
-  'core/audio.js', 'core/canvas.js', 'core/storage.js', 'core/updater.js',
+  'ui/app.css', 'ui/app.js', 'ui/dom.js', 'ui/GameScreen.js', 'ui/AchievementsScreen.js',
+  'core/audio.js', 'core/canvas.js', 'core/storage.js', 'core/updater.js', 'core/achievements.js',
   'games/tetris.js', 'games/snake.js', 'games/minesweeper.js',
   'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
   'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
@@ -47,7 +47,6 @@ self.addEventListener('message', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
 
-  // Librerías externas con versión fija en URL: cache-first (arranque instantáneo)
   if (!isSameOrigin(e.request.url)) {
     e.respondWith(
       caches.match(e.request).then(cached => cached || fetch(e.request).then(res => {
@@ -58,7 +57,6 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Archivos propios de la app: network-first con revalidación real (evita HTTP cache obsoleto)
   e.respondWith(
     fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
