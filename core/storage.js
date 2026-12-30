@@ -14,7 +14,6 @@ export const save = (key, value) => {
   try { localStorage.setItem('neon:' + key, JSON.stringify(value)); } catch { /* modo privado o sin espacio */ }
 };
 
-// Conserva el récord de versiones anteriores; un valor corrupto cuenta como 0
 export const best = (id, modeId) => {
   const legacy = load(id + ':best', id === 'tetris' ? Number(read('tetrisHighScore')) || 0 : 0);
   if (!modeId) return legacy;
@@ -28,6 +27,20 @@ export const saveBest = (id, modeId, score) => {
   if (modeId) save(`${id}:${modeId}:best`, top);
   if (!modeId || modeId === 'casual') save(id + ':best', Math.max(load(id + ':best', 0), top));
   return top;
+};
+
+// Récords de menor tiempo (ms) aislados por juego, modo y dificultad
+export const bestTime = (id, modeId, diffId) => {
+  const val = load(`${id}:${modeId || 'default'}:${diffId || 'default'}:bestTime`, 0);
+  return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : 0;
+};
+
+export const saveBestTime = (id, modeId, diffId, timeMs) => {
+  const clean = Math.max(100, Math.round(Number(timeMs) || 0));
+  const current = bestTime(id, modeId, diffId);
+  const next = current === 0 || clean < current ? clean : current;
+  save(`${id}:${modeId || 'default'}:${diffId || 'default'}:bestTime`, next);
+  return { bestMs: next, isNew: current === 0 || clean < current };
 };
 
 export const loadLeaderboard = (id, modeId) => {
