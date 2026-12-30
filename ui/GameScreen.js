@@ -1,13 +1,29 @@
-import { html, useState, useEffect, useRef, Button, Pad, useSwipe, useKeys } from './dom.js';
+import { html, useState, useEffect, useRef, Button, Pad, useSwipe, useBoardPointer, useKeys } from './dom.js';
 import { setup, createParticles } from '../core/canvas.js';
 import * as audio from '../core/audio.js';
 import {
-  best, saveBest, loadLeaderboard, qualifiesForLeaderboard, saveLeaderboardEntry, loadAlias,
+  best, saveBest, bestTime, saveBestTime,
+  loadLeaderboard, qualifiesForLeaderboard, saveLeaderboardEntry, loadAlias,
 } from '../core/storage.js';
+
+const ZOOM_LEVELS = [
+  { label: 'AUTO', cellPx: 0 },
+  { label: '125%', cellPx: 40 },
+  { label: '150%', cellPx: 48 },
+  { label: '185%', cellPx: 58 },
+];
 
 const formatTime = sec => {
   const s = Math.max(0, Math.floor(sec || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+const formatClockMs = ms => {
+  if (!ms || ms <= 0) return '--:--';
+  const totalSec = Math.floor(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 };
 
 function SolarReactor({ solar = 0, max = 6, ready = false, queued = false, active = false, canUse = false, onTrigger }) {
@@ -25,21 +41,8 @@ function SolarReactor({ solar = 0, max = 6, ready = false, queued = false, activ
 
   const armed = queued || active;
   const stateClass = armed ? 'is-armed' : ready ? 'is-ready' : '';
-  const statusLabel = active
-    ? '¡IMPACTO 3×3!'
-    : queued
-      ? 'EN COLA'
-      : ready
-        ? '¡USAR BOMBA!'
-        : `${solar} / ${max} RAYOS`;
-
-  const subLabel = active
-    ? 'Apunta y suelta'
-    : queued
-      ? 'Sale en Siguiente'
-      : ready
-        ? 'Pulsa [E] o toca'
-        : '4 líneas = +5 rayos';
+  const statusLabel = active ? '¡IMPACTO 3×3!' : queued ? 'EN COLA' : ready ? '¡USAR BOMBA!' : `${solar} / ${max} RAYOS`;
+  const subLabel = active ? 'Apunta y suelta' : queued ? 'Sale en Siguiente' : ready ? 'Pulsa [E] o toca' : '4 líneas = +5 rayos';
 
   const trigger = e => {
     e.preventDefault();
@@ -98,15 +101,27 @@ function Top5List({ list, highlightId, compact = false }) {
 
 export function GameScreen({ game, onExit }) {
   const modes = game.modes || null;
+  const diffs = game.difficulties || null;
+  const isPointer = game.inputMode === 'pointer';
+  const isTimeRecord = game.recordType === 'time';
+
   const [modeId, setModeId] = useState(game.defaultMode || modes?.[0]?.id || null);
+  const [diffId, setDiffId] = useState(game.defaultDiff || diffs?.[0]?.id || null);
   const activeMode = modes ? modes.find(m => m.id === modeId) || modes[0] : null;
+  const activeDiff = diffs ? diffs.find(d => d.id === diffId) || diffs[0] : null;
   const hasLeaderboard = Boolean(activeMode?.leaderboard);
   const hasSolar = Boolean(game.hasSolar);
+  const isEnhancedMines = isPointer && Boolean(activeMode?.enhanced);
 
-  const [status, setStatus] = useState('menu'); // menu | playing | paused | over
+  const defaultTrackForMode = activeMode?.musicTrack || game.musicTrack || 'arcade';
+  const [trackId, setTrackId] = useState(defaultTrackForMode);
+  const [zoomIdx, setZoomIdx] = useState(0);
+
+  const [status, setStatus] = useState('menu'); // menu | playing | paused | over | win
   const [pauseReason, setPauseReason] = useState(null);
   const [stats, setStats] = useState(null);
-  const [record, setRecord] = useState(() => best(game.id, modeId));
+  const [touchFlagMode, setTouchFlagMode] = useState(false);
+  const [record, setRecord] = useState(() => (isTimeRecord ? bestTime(game.id, modeId, diffId) : best(game.id, modeId)));
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [leaderboard, setLeaderboard] = useState(() => (hasLeaderboard ? loadLeaderboard(game.id, modeId) : []));
   const [canSubmitTop, setCanSubmitTop] = useState(false);
@@ -115,14 +130,46 @@ export function GameScreen({ game, onExit }) {
   const [showTopModal, setShowTopModal] = useState(false);
   const [sound, setSound] = useState({ ...audio.prefs });
 
-  const board = useRef(), preview = useRef(), run = useRef(null);
-  const live = useRef({ status, modeId });
-  live.current = { status, modeId };
+  const board = useRef(), preview = useRef(), stageRef = useRef(), run = useRef(null);
+  const live = useRef({ status, modeId, diffId, touchFlagMode, trackId });
+  live.current = { status, modeId, diffId, touchFlagMode, trackId };
+
+  const boardCols = activeDiff?.cols || game.cols;
+  const boardRows = activeDiff?.rows || game.rows;
+  const zoomSpec = ZOOM_LEVELS[zoomIdx] || ZOOM_LEVELS[0];
+  const activeTrackObj = audio.TRACKS.find(t => t.id === trackId) || audio.TRACKS[0];
+
+  // Sincroniza pista musical por defecto al cambiar de modo
+  useEffect(() => {
+    setTrackId(defaultTrackForMode);
+  }, [defaultTrackForMode]);
 
   useEffect(() => {
-    setRecord(best(game.id, modeId));
+    audio.setTrack(trackId);
+  }, [trackId]);
+
+  // Al cambiar dificultad, restablece zoom a AUTO (o 125% opcional al usuario)
+  useEffect(() => {
+    setZoomIdx(0);
+  }, [diffId]);
+
+  useEffect(() => {
+    setRecord(isTimeRecord ? bestTime(game.id, modeId, diffId) : best(game.id, modeId));
     setLeaderboard(hasLeaderboard ? loadLeaderboard(game.id, modeId) : []);
-  }, [game.id, modeId, hasLeaderboard]);
+  }, [game.id, modeId, diffId, hasLeaderboard, isTimeRecord]);
+
+  // Ctrl + rueda del ratón para hacer zoom suave en Buscaminas
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!isPointer || !el) return;
+    const onWheel = e => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoomIdx(i => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + (e.deltaY < 0 ? 1 : -1))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [isPointer]);
 
   const render = dt => {
     const { engine, fx, ctx, side } = run.current;
@@ -137,44 +184,60 @@ export function GameScreen({ game, onExit }) {
     }
   };
 
-  const start = (chosenModeId = live.current.modeId) => {
+  const start = (chosenModeId = live.current.modeId, chosenDiffId = live.current.diffId) => {
     audio.unlock();
     audio.play('ui');
     audio.setTempo(1);
+    audio.setTrack(live.current.trackId);
     setPauseReason(null);
     setIsNewRecord(false);
     setCanSubmitTop(false);
     setSavedEntryId(null);
     setShowTopModal(false);
+    setTouchFlagMode(false);
 
-    const prevBest = best(game.id, chosenModeId);
+    const prevBest = isTimeRecord ? bestTime(game.id, chosenModeId, chosenDiffId) : best(game.id, chosenModeId);
     const fx = createParticles();
     const engine = game.create((event, arg) => {
       if (event === 'stats') {
         setStats({ ...engine.stats });
-        audio.setTempo(engine.stats.level);
+        audio.setTempo(engine.stats.level || 1);
         return;
       }
       audio.play(event, arg);
-      if (event === 'over') {
-        const finalScore = engine.stats.score || 0;
-        const top = saveBest(game.id, chosenModeId, finalScore);
-        setRecord(top);
-        setIsNewRecord(finalScore > prevBest && finalScore > 0);
-        if (modes?.find(m => m.id === chosenModeId)?.leaderboard) {
-          setLeaderboard(loadLeaderboard(game.id, chosenModeId));
-          setCanSubmitTop(qualifiesForLeaderboard(game.id, chosenModeId, finalScore));
+      if (event === 'win') {
+        if (isTimeRecord) {
+          const { bestMs, isNew } = saveBestTime(game.id, chosenModeId, chosenDiffId, engine.stats.elapsedMs);
+          setRecord(bestMs);
+          setIsNewRecord(isNew);
+        }
+        setStats({ ...engine.stats });
+        setStatus('win');
+        navigator.vibrate?.([60, 40, 120]);
+      } else if (event === 'over') {
+        if (!isTimeRecord) {
+          const finalScore = engine.stats.score || 0;
+          const top = saveBest(game.id, chosenModeId, finalScore);
+          setRecord(top);
+          setIsNewRecord(finalScore > prevBest && finalScore > 0);
+          if (modes?.find(m => m.id === chosenModeId)?.leaderboard) {
+            setLeaderboard(loadLeaderboard(game.id, chosenModeId));
+            setCanSubmitTop(qualifiesForLeaderboard(game.id, chosenModeId, finalScore));
+          }
         }
         setStats({ ...engine.stats });
         setStatus('over');
         navigator.vibrate?.(180);
       }
-    }, fx, chosenModeId);
+    }, fx, chosenModeId, chosenDiffId);
+
+    const cols = engine.cols || activeDiff?.cols || game.cols;
+    const rows = engine.rows || activeDiff?.rows || game.rows;
 
     run.current = {
       engine,
       fx,
-      ctx: setup(board.current, game.cols, game.rows),
+      ctx: setup(board.current, cols, rows),
       side: game.preview ? setup(preview.current, 5, 3) : null,
     };
     setStats({ ...engine.stats });
@@ -192,7 +255,9 @@ export function GameScreen({ game, onExit }) {
       last = now;
       run.current.engine.tick(dt);
       render(dt);
-      if (!run.current.engine.over) frame = requestAnimationFrame(loop);
+      if (!run.current.engine.over || run.current.fx.active || run.current.engine.dirty) {
+        frame = requestAnimationFrame(loop);
+      }
     };
     run.current.engine.dirty = true;
     frame = requestAnimationFrame(loop);
@@ -201,11 +266,10 @@ export function GameScreen({ game, onExit }) {
 
   useEffect(() => {
     if (status !== 'playing' || !sound.music) return;
-    audio.startMusic();
+    audio.startMusic(live.current.trackId);
     return audio.stopMusic;
   }, [status, sound.music]);
 
-  // Auto-pausa al perder foco o cambiar de pestaña
   useEffect(() => {
     const autoPause = () => {
       run.current?.engine.resetInput?.();
@@ -237,13 +301,18 @@ export function GameScreen({ game, onExit }) {
     });
   };
 
+  const stepZoom = delta => setZoomIdx(i => Math.max(0, Math.min(ZOOM_LEVELS.length - 1, i + delta)));
+
   const act = action => {
+    if (isPointer && action === 'zoomIn') return stepZoom(1);
+    if (isPointer && action === 'zoomOut') return stepZoom(-1);
+    if (isPointer && action === 'zoomReset') return setZoomIdx(0);
     if (action === 'pause') {
       if (live.current.status === 'menu') return start();
-      if (live.current.status === 'over') return !canSubmitTop && start();
+      if (live.current.status === 'over' || live.current.status === 'win') return !canSubmitTop && start();
       return togglePause();
     }
-    if (live.current.status === 'playing') run.current.engine.act(action);
+    if (live.current.status === 'playing') run.current.engine.act?.(action);
   };
 
   const hold = game.continuous
@@ -253,7 +322,18 @@ export function GameScreen({ game, onExit }) {
     : null;
 
   const flip = key => { audio.unlock(); audio.toggle(key); audio.play('ui'); setSound({ ...audio.prefs }); };
+
+  const cycleTrack = () => {
+    audio.unlock();
+    audio.play('ui');
+    const idx = audio.TRACKS.findIndex(t => t.id === trackId);
+    const nextTrack = audio.TRACKS[(idx + 1) % audio.TRACKS.length].id;
+    setTrackId(nextTrack);
+    audio.setTrack(nextTrack);
+  };
+
   const selectMode = id => { audio.unlock(); audio.play('ui'); setModeId(id); setShowTopModal(false); };
+  const selectDiff = id => { audio.unlock(); audio.play('ui'); setDiffId(id); };
 
   const submitTop5 = e => {
     e.preventDefault();
@@ -272,9 +352,28 @@ export function GameScreen({ game, onExit }) {
   };
 
   useKeys(act, hold);
-  const swipe = useSwipe(game.swipe, act);
+  const swipe = useSwipe(isPointer ? null : game.swipe, act);
+  const pointer = useBoardPointer({
+    enabled: isPointer,
+    stageRef,
+    getDims: () => ({ cols: run.current?.engine.cols || boardCols, rows: run.current?.engine.rows || boardRows }),
+    onPrimary: (x, y) => {
+      if (live.current.status !== 'playing') return;
+      audio.unlock();
+      run.current.engine.cellAction?.(live.current.touchFlagMode ? 'flag' : 'reveal', x, y);
+    },
+    onFlag: (x, y) => {
+      if (live.current.status !== 'playing') return;
+      audio.unlock();
+      run.current.engine.cellAction?.('flag', x, y);
+    },
+    onHover: (x, y) => {
+      if (live.current.status === 'playing') run.current.engine.hover?.(x, y);
+    },
+  });
 
   const over = status === 'over';
+  const won = status === 'win';
   const paused = status === 'paused';
   const combo = stats?.combo || 0;
   const overdrive = Boolean(stats?.overdrive);
@@ -282,19 +381,35 @@ export function GameScreen({ game, onExit }) {
   const isBombActive = Boolean(stats?.isBombActive);
   const solarMax = stats?.solarMax || activeMode?.solarMax || 6;
   const accent = activeMode?.accent || game.accent || '#00f3ff';
+  const isWideBoard = boardCols >= 20;
+  const empPct = stats?.empMax ? Math.min(100, Math.round(((stats.empCharge || 0) / stats.empMax) * 100)) : 0;
+
+  const boardStyle = {
+    '--cols': boardCols,
+    '--rows': boardRows,
+    ...(zoomSpec.cellPx > 0 ? { '--zoom-cell': `${zoomSpec.cellPx}px` } : {}),
+  };
 
   return html`
-    <main className=${`screen game-screen mode-${modeId || 'default'} ${hasSolar ? 'has-solar' : ''}`} style=${{ '--accent': accent }}>
+    <main className=${`screen game-screen mode-${modeId || 'default'} ${hasSolar ? 'has-solar' : ''} ${isPointer ? 'is-pointer' : ''} ${isWideBoard ? 'is-wide-board' : ''}`}
+      style=${{ '--accent': accent }}>
       <header className="bar glass">
         <${Button} className="icon-btn" onClick=${onExit} aria-label="Volver al menú">←<//>
         <div className="bar-title">
           <h1>${game.name}</h1>
           ${activeMode && html`<span className="mode-pill">${activeMode.name}</span>`}
+          ${activeDiff && html`<span className="mode-pill diff-pill">${activeDiff.short}</span>`}
         </div>
         <div className="bar-actions">
+          ${(status === 'playing' || status === 'paused') && html`
+            <${Button} className="icon-btn" onClick=${() => start(modeId, diffId)} aria-label="Reiniciar partida">↻<//>
+          `}
+          <${Button} className="icon-btn radio-btn" onClick=${cycleTrack}
+            title=${`Radio Neón: ${activeTrackObj.name} (clic para cambiar)`}
+            aria-label=${`Cambiar música, actual ${activeTrackObj.name}`}>♪ ${activeTrackObj.short}<//>
           <${Button} className="icon-btn" onClick=${() => flip('music')} aria-pressed=${sound.music} aria-label="Música">♫<//>
           <${Button} className="icon-btn" onClick=${() => flip('sfx')} aria-pressed=${sound.sfx} aria-label="Efectos">FX<//>
-          <${Button} className="icon-btn" onClick=${togglePause} disabled=${status === 'menu' || status === 'over'} aria-label="Pausa">II<//>
+          <${Button} className="icon-btn" onClick=${togglePause} disabled=${status === 'menu' || over || won} aria-label="Pausa">II<//>
         </div>
       </header>
 
@@ -303,21 +418,21 @@ export function GameScreen({ game, onExit }) {
           ${activeMode && html`
             <div className="panel-card glass mode-card desktop-only">
               <small>${activeMode.badge}</small>
-              <strong>${activeMode.name}</strong>
+              <strong>${activeMode.name}${activeDiff ? ` · ${activeDiff.name}` : ''}</strong>
               <span className="mode-desc">${activeMode.tagline}</span>
             </div>
           `}
 
           <div className="stats-grid">
             ${Object.entries(game.stats).map(([key, label]) => html`
-              <div key=${key} className=${`stat glass ${key === 'score' ? 'stat-score' : ''}`}>
+              <div key=${key} className=${`stat glass ${key === 'score' || key === 'minesLeft' ? 'stat-score' : ''}`}>
                 <small>${label}</small>
-                <b>${typeof stats?.[key] === 'number' ? stats[key].toLocaleString('es') : '0'}</b>
+                <b>${typeof stats?.[key] === 'number' ? stats[key].toLocaleString('es') : (stats?.[key] ?? (isTimeRecord && key === 'time' ? '00:00' : (activeDiff?.mines ?? '0')))}</b>
               </div>
             `)}
             <div className="stat glass stat-record">
-              <small>Récord</small>
-              <b>${record.toLocaleString('es')}</b>
+              <small>${isTimeRecord ? 'Mejor tiempo' : 'Récord'}</small>
+              <b>${isTimeRecord ? formatClockMs(record) : record.toLocaleString('es')}</b>
             </div>
           </div>
 
@@ -331,104 +446,192 @@ export function GameScreen({ game, onExit }) {
                 ${overdrive
                   ? 'OVERDRIVE +20%'
                   : combo >= 2
-                    ? (activeMode?.comboSlowdownMs
-                        ? `ALIVIO +${stats?.reliefMs || 0}ms`
-                        : `BONO +${stats?.comboBonus || 0}`)
+                    ? (activeMode?.comboSlowdownMs ? `ALIVIO +${stats?.reliefMs || 0}ms` : `BONO +${stats?.comboBonus || 0}`)
                     : (activeMode?.dynamicPalette ? 'DINÁMICO' : 'MODO FOCUS')}
               </span>
             </div>
           `}
-        </div>
 
-        <section className="stage">
-          <div className=${`board-shell ${isBombActive ? 'bomb-active' : combo >= 3 ? 'combo-blaze' : combo === 2 ? 'combo-warm' : ''}`}>
-            <canvas ref=${board} className="board" style=${{ '--cols': game.cols, '--rows': game.rows }} ...${swipe}></canvas>
-
-            ${status !== 'playing' && html`
-              <div className="overlay">
-                <div className="overlay-card glass">
-                  ${status === 'menu' && html`
-                    <span className="eyebrow">CYBER SYSTEM READY</span>
-                    <h2>${game.name}</h2>
-
-                    ${modes && html`
-                      <div className="mode-switch" role="tablist" aria-label="Modo de juego">
-                        ${modes.map(m => html`
-                          <button key=${m.id} type="button" role="tab" aria-selected=${m.id === modeId}
-                            className=${`mode-opt ${m.id === modeId ? 'active' : ''}`}
-                            style=${{ '--m-accent': m.accent }}
-                            onClick=${() => selectMode(m.id)}>
-                            <strong>${m.name}</strong>
-                            <span>${m.id === 'casual' ? '6 rayos · Dinámico' : '10 rayos · Top 5'}</span>
-                          </button>
-                        `)}
-                      </div>
-                    `}
-
-                    ${hasLeaderboard && showTopModal
-                      ? html`
-                        <div className="lb-box">
-                          <div className="lb-title">TOP 5 LOCAL · DESAFÍO</div>
-                          <${Top5List} list=${leaderboard} />
-                        </div>
-                        <${Button} alt onClick=${() => setShowTopModal(false)}>Volver<//>
-                      `
-                      : html`
-                        <div className="overlay-actions">
-                          <${Button} onClick=${() => start(modeId)}>Iniciar ${activeMode ? activeMode.name : ''}<//>
-                          ${hasLeaderboard && html`
-                            <${Button} alt onClick=${() => setShowTopModal(true)}>Ver Top 5 Local<//>
-                          `}
-                        </div>
-                      `}
-                  `}
-
-                  ${paused && html`
-                    <span className="eyebrow">${pauseReason === 'focus' ? 'AUTO-PAUSA • VENTANA SIN FOCO' : 'SISTEMA EN ESPERA'}</span>
-                    <h2 className="t-warn">PAUSA</h2>
-                    <div className="overlay-actions">
-                      <${Button} onClick=${togglePause}>Reanudar<//>
-                      <${Button} alt onClick=${() => setStatus('menu')}>Cambiar modo<//>
+          ${isPointer && html`
+            <div className="mines-panel-stack">
+              ${isEnhancedMines && html`
+                <div className="mines-tools">
+                  <button type="button"
+                    className=${`emp-card glass ${stats?.empReady ? 'is-ready' : ''}`}
+                    disabled=${!stats?.empReady || status !== 'playing'}
+                    onClick=${e => { e.currentTarget.blur(); act('emp'); }}>
+                    <div className="emp-head">
+                      <small>EMP [E]</small>
+                      <b>${stats?.empReady ? '⚡ LISTO' : `${empPct}%`}</b>
                     </div>
-                  `}
+                    <div className="emp-bar"><span style=${{ width: `${empPct}%` }}></span></div>
+                  </button>
 
-                  ${over && html`
-                    <span className="eyebrow">${isNewRecord ? '★ NUEVO RÉCORD LOCAL ★' : 'FIN DE PARTIDA'}</span>
-                    <h2 className="t-over">GAME OVER</h2>
-                    <p className="final">${(stats?.score || 0).toLocaleString('es')}</p>
-                    <div className="over-meta">
-                      <span>Nivel ${stats?.level || 1}</span>
-                      <span>${stats?.lines || 0} líneas</span>
-                      ${stats?.durationSec > 0 && html`<span>${formatTime(stats.durationSec)}</span>`}
-                    </div>
+                  <div className=${`shield-card glass ${(stats?.shieldCharges || 0) > 0 ? 'is-active' : 'is-spent'}`}>
+                    <small>FIREWALL</small>
+                    <b>${(stats?.shieldCharges || 0) > 0 ? '🛡 ACTIVO' : 'AGOTADO'}</b>
+                    ${(stats?.streak || 0) >= 2 && html`<span className="streak-tag">OVERCLOCK x${stats.streak}</span>`}
+                  </div>
+                </div>
+              `}
 
-                    ${hasLeaderboard && canSubmitTop && html`
-                      <form className="alias-form" onSubmit=${submitTop5}>
-                        <label>¡ENTRASTE AL TOP 5! TU ALIAS</label>
-                        <div className="alias-row">
-                          <input type="text" maxLength="6" value=${alias} placeholder="CYB"
-                            onInput=${e => setAlias(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} />
-                          <${Button} type="submit">Guardar<//>
-                        </div>
-                      </form>
-                    `}
-
-                    ${hasLeaderboard && !canSubmitTop && html`
-                      <div className="lb-box">
-                        <div className="lb-title">TOP 5 LOCAL · DESAFÍO</div>
-                        <${Top5List} list=${leaderboard} highlightId=${savedEntryId} />
-                      </div>
-                    `}
-
-                    <div className="overlay-actions">
-                      <${Button} onClick=${() => start(modeId)}>Jugar de nuevo<//>
-                      <${Button} alt onClick=${() => setStatus('menu')}>Menú / Modo<//>
-                    </div>
-                  `}
+              <div className="zoom-bar glass" aria-label="Zoom del tablero">
+                <span className="zoom-label">ZOOM</span>
+                <div className="zoom-controls">
+                  <button type="button" className="zoom-btn" disabled=${zoomIdx <= 0}
+                    onClick=${e => { e.currentTarget.blur(); stepZoom(-1); }} aria-label="Alejar">−</button>
+                  <button type="button" className=${`zoom-val ${zoomIdx > 0 ? 'is-zoomed' : ''}`}
+                    onClick=${e => { e.currentTarget.blur(); setZoomIdx(0); }}
+                    title="Restablecer a vista ajustada">${zoomSpec.label}</button>
+                  <button type="button" className="zoom-btn" disabled=${zoomIdx >= ZOOM_LEVELS.length - 1}
+                    onClick=${e => { e.currentTarget.blur(); stepZoom(1); }} aria-label="Acercar">+</button>
                 </div>
               </div>
-            `}
+            </div>
+          `}
+        </div>
+
+        <section className="stage-frame">
+          <div ref=${stageRef} className=${`stage ${isPointer ? 'stage-pointer' : ''} ${zoomSpec.cellPx > 0 ? 'has-zoom' : ''}`}>
+            <div className=${`board-shell ${isBombActive ? 'bomb-active' : combo >= 3 ? 'combo-blaze' : combo === 2 ? 'combo-warm' : ''}`}>
+              <canvas ref=${board} className=${`board ${zoomSpec.cellPx > 0 ? 'is-zoomed' : ''}`}
+                style=${boardStyle}
+                ...${swipe} ...${pointer}></canvas>
+            </div>
           </div>
+
+          ${status !== 'playing' && html`
+            <div className="overlay">
+              <div className="overlay-card glass">
+                ${status === 'menu' && html`
+                  <span className="eyebrow">CYBER SYSTEM READY</span>
+                  <h2>${game.name}</h2>
+
+                  ${modes && html`
+                    <div className=${`mode-switch cols-${modes.length}`} role="tablist" aria-label="Modo de juego">
+                      ${modes.map(m => html`
+                        <button key=${m.id} type="button" role="tab" aria-selected=${m.id === modeId}
+                          className=${`mode-opt ${m.id === modeId ? 'active' : ''}`}
+                          style=${{ '--m-accent': m.accent }}
+                          onClick=${() => selectMode(m.id)}>
+                          <strong>${m.name}</strong>
+                          <span>${m.id === 'casual' ? '6 rayos · Dinámico' : m.id === 'challenge' ? '10 rayos · Top 5' : m.id === 'classic' ? 'Tradicional' : m.id === 'neon' ? 'EMP · Escudo' : 'Tiempo + EMP'}</span>
+                        </button>
+                      `)}
+                    </div>
+                  `}
+
+                  ${diffs && html`
+                    <div className="diff-switch" role="tablist" aria-label="Dificultad">
+                      ${diffs.map(d => html`
+                        <button key=${d.id} type="button" role="tab" aria-selected=${d.id === diffId}
+                          className=${`diff-opt ${d.id === diffId ? 'active' : ''}`}
+                          onClick=${() => selectDiff(d.id)}>
+                          <strong>${d.name}</strong>
+                          <span>${d.short} · ${d.mines}M</span>
+                        </button>
+                      `)}
+                    </div>
+                  `}
+
+                  <div className="radio-picker" role="group" aria-label="Radio Neón">
+                    <span className="radio-label">RADIO NEÓN</span>
+                    <div className="radio-pills">
+                      ${audio.TRACKS.map(t => html`
+                        <button key=${t.id} type="button"
+                          className=${`radio-pill ${trackId === t.id ? 'active' : ''}`}
+                          onClick=${() => { audio.unlock(); audio.play('ui'); setTrackId(t.id); }}>
+                          ${t.short}
+                        </button>
+                      `)}
+                    </div>
+                  </div>
+
+                  ${hasLeaderboard && showTopModal
+                    ? html`
+                      <div className="lb-box">
+                        <div className="lb-title">TOP 5 LOCAL · DESAFÍO</div>
+                        <${Top5List} list=${leaderboard} />
+                      </div>
+                      <${Button} alt onClick=${() => setShowTopModal(false)}>Volver<//>
+                    `
+                    : html`
+                      <div className="overlay-actions">
+                        <${Button} onClick=${() => start(modeId, diffId)}>Iniciar ${activeMode ? activeMode.name : ''}<//>
+                        ${hasLeaderboard && html`
+                          <${Button} alt onClick=${() => setShowTopModal(true)}>Ver Top 5 Local<//>
+                        `}
+                      </div>
+                    `}
+                `}
+
+                ${paused && html`
+                  <span className="eyebrow">${pauseReason === 'focus' ? 'AUTO-PAUSA • VENTANA SIN FOCO' : 'SISTEMA EN ESPERA'}</span>
+                  <h2 className="t-warn">PAUSA</h2>
+                  <div className="overlay-actions">
+                    <${Button} onClick=${togglePause}>Reanudar<//>
+                    <${Button} alt onClick=${() => start(modeId, diffId)}>Reiniciar<//>
+                    <${Button} alt onClick=${() => setStatus('menu')}>Cambiar modo<//>
+                  </div>
+                `}
+
+                ${won && html`
+                  <span className="eyebrow">${isNewRecord ? '★ NUEVO MEJOR TIEMPO ★' : 'SECTOR DESPEJADO'}</span>
+                  <h2 className="t-win">¡VICTORIA!</h2>
+                  <p className="final">${formatClockMs(stats?.elapsedMs)}</p>
+                  <div className="over-meta">
+                    <span>${activeMode?.name}</span>
+                    <span>${activeDiff?.name}</span>
+                    ${(stats?.winStreak || 0) > 1 && html`<span>Racha ${stats.winStreak}🔥</span>`}
+                  </div>
+                  ${stats?.unlockedNow?.length > 0 && html`
+                    <div className="ach-box">
+                      <small>LOGROS DESBLOQUEADOS</small>
+                      ${stats.unlockedNow.map(a => html`<span key=${a} className="ach-pill">★ ${a}</span>`)}
+                    </div>
+                  `}
+                  <div className="overlay-actions">
+                    <${Button} onClick=${() => start(modeId, diffId)}>Jugar de nuevo<//>
+                    <${Button} alt onClick=${() => setStatus('menu')}>Menú / Dificultad<//>
+                  </div>
+                `}
+
+                ${over && html`
+                  <span className="eyebrow">${stats?.endReason === 'timeout' ? 'TIEMPO AGOTADO' : isNewRecord ? '★ NUEVO RÉCORD LOCAL ★' : 'FIN DE PARTIDA'}</span>
+                  <h2 className="t-over">${isPointer ? 'DETONACIÓN' : 'GAME OVER'}</h2>
+                  <p className="final">${isTimeRecord ? formatClockMs(stats?.elapsedMs) : (stats?.score || 0).toLocaleString('es')}</p>
+                  <div className="over-meta">
+                    ${isPointer
+                      ? html`<span>${activeMode?.name}</span><span>${activeDiff?.name}</span><span>Minas: ${stats?.minesLeft ?? 0}</span>`
+                      : html`<span>Nivel ${stats?.level || 1}</span><span>${stats?.lines || 0} líneas</span>${stats?.durationSec > 0 && html`<span>${formatTime(stats.durationSec)}</span>`}`}
+                  </div>
+
+                  ${hasLeaderboard && canSubmitTop && html`
+                    <form className="alias-form" onSubmit=${submitTop5}>
+                      <label>¡ENTRASTE AL TOP 5! TU ALIAS</label>
+                      <div className="alias-row">
+                        <input type="text" maxLength="6" value=${alias} placeholder="CYB"
+                          onInput=${e => setAlias(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} />
+                        <${Button} type="submit">Guardar<//>
+                      </div>
+                    </form>
+                  `}
+
+                  ${hasLeaderboard && !canSubmitTop && html`
+                    <div className="lb-box">
+                      <div className="lb-title">TOP 5 LOCAL · DESAFÍO</div>
+                      <${Top5List} list=${leaderboard} highlightId=${savedEntryId} />
+                    </div>
+                  `}
+
+                  <div className="overlay-actions">
+                    <${Button} onClick=${() => start(modeId, diffId)}>Reintentar<//>
+                    <${Button} alt onClick=${() => setStatus('menu')}>Menú / Modo<//>
+                  </div>
+                `}
+              </div>
+            </div>
+          `}
         </section>
 
         <div className="hud-secondary">
@@ -468,6 +671,20 @@ export function GameScreen({ game, onExit }) {
         </div>
       </div>
 
-      <${Pad} buttons=${game.pad} act=${act} hold=${hold} />
+      ${game.pad?.length > 0 && html`<${Pad} buttons=${game.pad} act=${act} hold=${hold} />`}
+
+      ${isPointer && status === 'playing' && html`
+        <div className="mines-touch-bar">
+          <button type="button" className=${`tool-btn glass ${!touchFlagMode ? 'active' : ''}`}
+            onClick=${() => setTouchFlagMode(false)}>⛏ Revelar</button>
+          <button type="button" className=${`tool-btn glass alt ${touchFlagMode ? 'active' : ''}`}
+            onClick=${() => setTouchFlagMode(true)}>🚩 Bandera</button>
+          ${isEnhancedMines && html`
+            <button type="button" className=${`tool-btn glass emp ${stats?.empReady ? 'is-ready' : ''}`}
+              disabled=${!stats?.empReady}
+              onClick=${() => act('emp')}>⚡ EMP ${stats?.empReady ? 'YA' : `${empPct}%`}</button>
+          `}
+        </div>
+      `}
     </main>`;
 }
