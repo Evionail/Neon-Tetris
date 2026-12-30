@@ -1,5 +1,6 @@
-import { html, useState } from './dom.js';
+import { html, useState, useEffect } from './dom.js';
 import { GameScreen } from './GameScreen.js';
+import { registerUpdater, forceAppUpdate } from '../core/updater.js';
 import tetris from '../games/tetris.js';
 import snake from '../games/snake.js';
 import minesweeper from '../games/minesweeper.js';
@@ -26,15 +27,34 @@ const GameIcon = ({ type }) => {
 
 function App() {
   const [game, setGame] = useState(null);
+  const [updateReady, setUpdateReady] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState('');
+
+  useEffect(() => registerUpdater(setUpdateReady), []);
+
+  const handleUpdate = async () => {
+    if (updating) return;
+    setUpdating(true);
+    setUpdateMsg('');
+    const res = await forceAppUpdate();
+    if (!res.ok) {
+      setUpdating(false);
+      setUpdateMsg('Sin conexión para actualizar');
+      setTimeout(() => setUpdateMsg(''), 3000);
+    }
+  };
+
   if (game) return html`<${GameScreen} key=${game.id} game=${game} onExit=${() => setGame(null)} />`;
 
   return html`
     <main className="screen home">
       <div className="hero">
-        <span className="hero-tag">CYBER ARCADE SYSTEM // V3</span>
+        <span className="hero-tag">CYBER ARCADE SYSTEM // V6</span>
         <h1 className="hero-title">NEON ARCADE</h1>
         <p className="hero-sub">SELECCIONA TU MÓDULO DE JUEGO</p>
       </div>
+
       <div className="cards-grid">
         ${GAMES.map((g, i) => {
           const accent = g.accent || (i % 2 === 0 ? '#ff00de' : '#00f3ff');
@@ -49,8 +69,22 @@ function App() {
           `;
         })}
       </div>
+
+      <div className="home-footer">
+        <button type="button"
+          className=${`update-pill glass ${updateReady ? 'has-update' : ''}`}
+          disabled=${updating}
+          onClick=${handleUpdate}>
+          <span className=${`update-spin ${updating ? 'spinning' : ''}`}>↻</span>
+          ${updating
+            ? 'Actualizando…'
+            : updateReady
+              ? 'Nueva versión lista · Actualizar'
+              : 'Buscar actualización'}
+        </button>
+        ${updateMsg && html`<span className="update-msg">${updateMsg}</span>`}
+      </div>
     </main>`;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(html`<${App} />`);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn);
