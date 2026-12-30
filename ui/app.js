@@ -2,17 +2,27 @@ import { html, useState } from './dom.js';
 import { GameScreen } from './GameScreen.js';
 import tetris from '../games/tetris.js';
 import snake from '../games/snake.js';
+import minesweeper from '../games/minesweeper.js';
 
-const GAMES = [tetris, snake];
+const GAMES = [tetris, snake, minesweeper];
 
-const GameIcon = ({ type }) => type === 'tetris'
-  ? html`<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+const GameIcon = ({ type }) => {
+  if (type === 'tetris') {
+    return html`<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <rect x="3" y="13" width="6" height="6" rx="1"/><rect x="9" y="13" width="6" height="6" rx="1"/>
       <rect x="15" y="13" width="6" height="6" rx="1"/><rect x="9" y="7" width="6" height="6" rx="1"/>
-    </svg>`
-  : html`<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
     </svg>`;
+  }
+  if (type === 'minesweeper') {
+    return html`<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="5"/>
+      <path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/>
+    </svg>`;
+  }
+  return html`<svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+  </svg>`;
+};
 
 function App() {
   const [game, setGame] = useState(null);
@@ -21,7 +31,7 @@ function App() {
   return html`
     <main className="screen home">
       <div className="hero">
-        <span className="hero-tag">CYBER ARCADE SYSTEM // V2</span>
+        <span className="hero-tag">CYBER ARCADE SYSTEM // V3</span>
         <h1 className="hero-title">NEON ARCADE</h1>
         <p className="hero-sub">SELECCIONA TU MÓDULO DE JUEGO</p>
       </div>
