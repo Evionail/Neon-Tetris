@@ -1,4 +1,4 @@
-const CACHE = 'neon-arcade-v7';
+const CACHE = 'neon-arcade-v6';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'icon.svg',
   'ui/app.css', 'ui/app.js', 'ui/dom.js', 'ui/GameScreen.js',
