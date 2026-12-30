@@ -1,9 +1,11 @@
 import { CELL } from '../core/canvas.js';
-import { load, save } from '../core/storage.js';
+import {
+  unlock,
+  recordMinesweeperWin,
+  recordMinesweeperLoss,
+  getMinesweeperStreak,
+} from '../core/achievements.js';
 
-// ==========================================
-// 1. CONFIGURACIÓN DE MODOS Y DIFICULTADES
-// ==========================================
 export const MINESWEEPER_MODES = {
   classic: {
     id: 'classic',
@@ -38,18 +40,10 @@ export const MINESWEEPER_MODES = {
 };
 
 export const MINESWEEPER_DIFFICULTIES = [
-  { id: 'easy', name: 'Principiante', short: '9×9', cols: 9, rows: 9, mines: 10, timeLimitSec: 90, empMax: 16, speedTargetSec: 30 },
-  { id: 'medium', name: 'Intermedio', short: '16×16', cols: 16, rows: 16, mines: 40, timeLimitSec: 240, empMax: 24, speedTargetSec: 120 },
-  { id: 'hard', name: 'Experto', short: '30×16', cols: 30, rows: 16, mines: 99, timeLimitSec: 480, empMax: 32, speedTargetSec: 240 },
+  { id: 'easy', name: 'Principiante', short: '9×9', cols: 9, rows: 9, mines: 10, timeLimitSec: 90, empMax: 16, speedTargetSec: 25 },
+  { id: 'medium', name: 'Intermedio', short: '16×16', cols: 16, rows: 16, mines: 40, timeLimitSec: 240, empMax: 24, speedTargetSec: 100 },
+  { id: 'hard', name: 'Experto', short: '30×16', cols: 30, rows: 16, mines: 99, timeLimitSec: 480, empMax: 32, speedTargetSec: 220 },
 ];
-
-const ACHIEVEMENTS = {
-  first_clear: { name: 'Sector Despejado', desc: 'Completa tu primer tablero' },
-  no_flags: { name: 'Instinto Puro', desc: 'Gana sin colocar banderas manuales' },
-  speed_runner: { name: 'Velocista Cyber', desc: 'Supera el tiempo objetivo de la dificultad' },
-  iron_wall: { name: 'Cortafuegos Intacto', desc: 'Gana en Neón/Contrarreloj sin perder el escudo' },
-  hot_streak: { name: 'Racha Imparable', desc: 'Consigue 3 victorias consecutivas' },
-};
 
 const NUM_COLORS = ['', '#00f3ff', '#00ff66', '#ff00de', '#a855f7', '#ffaa00', '#2dd4bf', '#fb7185', '#f8fafc'];
 const DIRS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -61,12 +55,6 @@ export const formatClock = ms => {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 };
 
-const loadProfile = () => load('minesweeper:profile', { wins: 0, winStreak: 0, bestWinStreak: 0, unlocked: [] });
-const saveProfile = profile => save('minesweeper:profile', profile);
-
-// ==========================================
-// 2. LÓGICA DE TABLERO (SEPARADA DEL RENDER)
-// ==========================================
 function createEmptyGrid(cols, rows) {
   return Array.from({ length: rows }, () =>
     Array.from({ length: cols }, () => ({
@@ -75,6 +63,8 @@ function createEmptyGrid(cols, rows) {
       flagged: false,
       exploded: false,
       disarmed: false,
+      verified: false,
+      wrongFlag: false,
       adj: 0,
       anim: 0,
       delay: 0,
@@ -119,12 +109,12 @@ function populateMines(grid, cols, rows, mines, safeX, safeY) {
 }
 
 // ==========================================
-// 3. RENDERIZADO HTML5 CANVAS (VISIBILIDAD + GLOW SUTIL)
+// RENDERIZADO HTML5 CANVAS
 // ==========================================
-function drawFlag(ctx, px, py, size, disarmed, pulse) {
+function drawFlag(ctx, px, py, size, greenState, pulse) {
   const cx = px + size / 2;
   const cy = py + size / 2;
-  const color = disarmed ? '#00ff66' : '#ff00de';
+  const color = greenState ? '#00ff66' : '#ff00de';
 
   ctx.save();
   ctx.strokeStyle = color;
@@ -154,15 +144,16 @@ function drawFlag(ctx, px, py, size, disarmed, pulse) {
   ctx.restore();
 }
 
-function drawMine(ctx, px, py, size, exploded, disarmed, pulse) {
+function drawMine(ctx, px, py, size, exploded, disarmed, pulse, alpha = 1) {
   const cx = px + size / 2;
   const cy = py + size / 2;
   const r = size * 0.24;
   const color = disarmed ? '#00ff66' : exploded ? '#ffee00' : '#ff004c';
 
   ctx.save();
+  ctx.globalAlpha = alpha;
   ctx.strokeStyle = color;
-  ctx.fillStyle = exploded ? '#ff004c' : '#190814';
+  ctx.fillStyle = exploded ? '#ff004c' : '#1b0713';
   ctx.shadowColor = color;
   ctx.shadowBlur = exploded ? 16 : 9 + pulse * 4;
   ctx.lineWidth = Math.max(1.5, size * 0.075);
@@ -183,8 +174,27 @@ function drawMine(ctx, px, py, size, exploded, disarmed, pulse) {
 
   ctx.fillStyle = exploded ? '#ffffff' : color;
   ctx.beginPath();
-  ctx.arc(cx - r * 0.25, cy - r * 0.25, r * 0.32, 0, Math.PI * 2);
+  ctx.arc(cx - r * 0.25, cy - r * 0.25, r * 0.34, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+function drawWrongFlagCell(ctx, px, py, size, pulse) {
+  // Muestra mina tenue debajo + gran X neón tachándola (bandera errónea clásica)
+  drawMine(ctx, px, py, size, false, false, pulse, 0.32);
+  const m = size * 0.2;
+  ctx.save();
+  ctx.strokeStyle = '#ff5500';
+  ctx.shadowColor = '#ff3b30';
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = Math.max(2.2, size * 0.1);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(px + m, py + m);
+  ctx.lineTo(px + size - m, py + size - m);
+  ctx.moveTo(px + size - m, py + m);
+  ctx.lineTo(px + m, py + size - m);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -194,13 +204,9 @@ function drawReticleCorners(ctx, px, py, size, color) {
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  // Arriba izq
   ctx.moveTo(px + m, py + m + len); ctx.lineTo(px + m, py + m); ctx.lineTo(px + m + len, py + m);
-  // Arriba der
   ctx.moveTo(px + size - m - len, py + m); ctx.lineTo(px + size - m, py + m); ctx.lineTo(px + size - m, py + m + len);
-  // Abajo izq
   ctx.moveTo(px + m, py + size - m - len); ctx.lineTo(px + m, py + size - m); ctx.lineTo(px + m + len, py + size - m);
-  // Abajo der
   ctx.moveTo(px + size - m - len, py + size - m); ctx.lineTo(px + size - m, py + size - m); ctx.lineTo(px + size - m, py + size - m - len);
   ctx.stroke();
   ctx.restore();
@@ -211,9 +217,10 @@ function renderBoard(ctx, state, cfg) {
   const W = cols * CELL;
   const H = rows * CELL;
   const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.008);
-  const canHover = !over && !won && hover.x >= 0 && hover.y >= 0;
-  const hoverCell = canHover ? grid[hover.y]?.[hover.x] : null;
-  const highlightNeighbors = Boolean(hoverCell && hoverCell.revealed && hoverCell.adj > 0);
+  const hasHover = hover.x >= 0 && hover.y >= 0;
+  const canTarget = !over && !won && hasHover;
+  const hoverCell = hasHover ? grid[hover.y]?.[hover.x] : null;
+  const highlightNeighbors = Boolean(hoverCell && hoverCell.revealed && !hoverCell.mine && hoverCell.adj > 0);
 
   ctx.save();
 
@@ -222,7 +229,6 @@ function renderBoard(ctx, state, cfg) {
     ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag);
   }
 
-  // Fondo profundo para máximo contraste con celdas sin abrir
   ctx.fillStyle = '#050811';
   ctx.fillRect(0, 0, W, H);
 
@@ -235,32 +241,41 @@ function renderBoard(ctx, state, cfg) {
       const cell = grid[y][x];
       const px = x * CELL;
       const py = y * CELL;
-      const isHover = canHover && hover.x === x && hover.y === y;
-      const isCrossAxis = canHover && (hover.x === x || hover.y === y);
+      const isHover = hasHover && hover.x === x && hover.y === y;
+      const isCrossAxis = canTarget && (hover.x === x || hover.y === y);
       const isNeighborOfNumber = highlightNeighbors
         && Math.abs(x - hover.x) <= 1 && Math.abs(y - hover.y) <= 1 && !isHover;
 
       if (cell.revealed) {
         const t = Math.min(1, cell.anim);
-        // Casilla revelada: superficie hundida y limpia
+
+        // Fondo diferenciado según resultado: mina fatal, bandera falsa, mina oculta o celda segura
         ctx.fillStyle = cell.exploded
-          ? 'rgba(255, 0, 76, 0.34)'
-          : cell.disarmed
-            ? 'rgba(0, 255, 102, 0.14)'
-            : isHover
-              ? '#0c1528'
-              : '#060a14';
+          ? 'rgba(255, 0, 76, 0.45)'
+          : cell.wrongFlag
+            ? 'rgba(255, 85, 0, 0.22)'
+            : cell.mine
+              ? 'rgba(255, 0, 76, 0.15)'
+              : cell.disarmed
+                ? 'rgba(0, 255, 102, 0.14)'
+                : isHover
+                  ? '#0c1528'
+                  : '#060a14';
         ctx.fillRect(px + 0.5, py + 0.5, CELL - 1, CELL - 1);
 
         ctx.strokeStyle = cell.exploded
-          ? 'rgba(255, 0, 76, 0.85)'
-          : isHover
-            ? 'rgba(0, 243, 255, 0.55)'
-            : 'rgba(148, 163, 184, 0.12)';
-        ctx.lineWidth = 1;
+          ? '#ffee00'
+          : cell.wrongFlag
+            ? 'rgba(255, 102, 0, 0.8)'
+            : cell.mine
+              ? 'rgba(255, 0, 76, 0.5)'
+              : isHover || isNeighborOfNumber
+                ? 'rgba(0, 243, 255, 0.55)'
+                : 'rgba(148, 163, 184, 0.12)';
+        ctx.lineWidth = cell.exploded ? 2 : 1;
         ctx.strokeRect(px + 0.5, py + 0.5, CELL - 1, CELL - 1);
 
-        if (t < 1 && !cell.mine) {
+        if (t < 1 && !cell.mine && !cell.wrongFlag) {
           ctx.save();
           ctx.globalAlpha = (1 - t) * 0.42;
           ctx.fillStyle = cfg.accent;
@@ -268,8 +283,11 @@ function renderBoard(ctx, state, cfg) {
           ctx.restore();
         }
 
-        if (cell.mine) {
-          drawMine(ctx, px, py, CELL, cell.exploded, cell.disarmed, pulse);
+        if (cell.wrongFlag) {
+          drawWrongFlagCell(ctx, px, py, CELL, pulse);
+        } else if (cell.mine) {
+          const alpha = cell.exploded ? 1 : 0.25 + 0.75 * t;
+          drawMine(ctx, px, py, CELL, cell.exploded, cell.disarmed, pulse, alpha);
         } else if (cell.adj > 0) {
           const color = NUM_COLORS[cell.adj] || '#fff';
           ctx.save();
@@ -284,27 +302,30 @@ function renderBoard(ctx, state, cfg) {
           ctx.restore();
         }
       } else {
-        // Casilla SIN ABRIR: elevada, claramente diferenciada y con glow sutil en bordes
-        ctx.fillStyle = isHover
-          ? '#1e335c'
-          : isNeighborOfNumber
-            ? '#192b4f'
-            : isCrossAxis
-              ? '#162545'
-              : '#13203d';
+        // Casilla cerrada (o con bandera válida al terminar la partida)
+        const greenFlag = cell.disarmed || cell.verified;
+        ctx.fillStyle = greenFlag
+          ? '#102a25'
+          : isHover && canTarget
+            ? '#1e335c'
+            : isNeighborOfNumber
+              ? '#192b4f'
+              : isCrossAxis
+                ? '#162545'
+                : '#13203d';
         ctx.fillRect(px + pad, py + pad, inner, inner);
 
-        // Bisel táctil (luz arriba/izq, sombra abajo/der)
-        ctx.fillStyle = isHover ? 'rgba(165, 243, 252, 0.28)' : 'rgba(165, 243, 252, 0.14)';
+        // Bisel táctil
+        ctx.fillStyle = isHover && canTarget ? 'rgba(165, 243, 252, 0.28)' : 'rgba(165, 243, 252, 0.14)';
         ctx.fillRect(px + pad, py + pad, inner, 2);
         ctx.fillStyle = 'rgba(165, 243, 252, 0.07)';
         ctx.fillRect(px + pad, py + pad, 2, inner);
         ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
         ctx.fillRect(px + pad, py + CELL - pad - 2, inner, 2);
 
-        // Glow sutil en los bordes (doble trazo ligero: 60 FPS sin saturar)
-        ctx.strokeStyle = cell.disarmed
-          ? 'rgba(0, 255, 102, 0.28)'
+        // Glow sutil en los bordes de celdas sin abrir
+        ctx.strokeStyle = greenFlag
+          ? 'rgba(0, 255, 102, 0.3)'
           : cell.flagged
             ? 'rgba(255, 0, 222, 0.22)'
             : isNeighborOfNumber
@@ -313,26 +334,28 @@ function renderBoard(ctx, state, cfg) {
         ctx.lineWidth = 2.6;
         ctx.strokeRect(px + pad + 1, py + pad + 1, inner - 2, inner - 2);
 
-        ctx.strokeStyle = cell.disarmed
-          ? 'rgba(0, 255, 102, 0.85)'
+        ctx.strokeStyle = greenFlag
+          ? 'rgba(0, 255, 102, 0.88)'
           : cell.flagged
             ? 'rgba(255, 0, 222, 0.78)'
-            : isHover
+            : isHover && canTarget
               ? '#ffffff'
               : isNeighborOfNumber
                 ? 'rgba(0, 243, 255, 0.72)'
                 : 'rgba(0, 243, 255, 0.36)';
-        ctx.lineWidth = isHover || isNeighborOfNumber ? 1.4 : 1;
+        ctx.lineWidth = (isHover && canTarget) || isNeighborOfNumber || greenFlag ? 1.4 : 1;
         ctx.strokeRect(px + pad + 0.5, py + pad + 0.5, inner - 1, inner - 1);
 
-        if (isHover) drawReticleCorners(ctx, px, py, CELL, cfg.accent);
-        if (cell.flagged) drawFlag(ctx, px, py, CELL, cell.disarmed, pulse);
+        if (isHover && canTarget) drawReticleCorners(ctx, px, py, CELL, cfg.accent);
+        if (cell.flagged) {
+          if (cell.verified && over) drawMine(ctx, px, py, CELL, false, true, pulse, 0.25);
+          drawFlag(ctx, px, py, CELL, greenFlag, pulse);
+        }
       }
     }
   }
 
-  // Guía ultra-tenue de fila y columna bajo el cursor (ideal en Experto 30×16)
-  if (canHover) {
+  if (canTarget) {
     ctx.save();
     ctx.fillStyle = 'rgba(0, 243, 255, 0.032)';
     ctx.fillRect(0, hover.y * CELL, W, CELL);
@@ -340,7 +363,6 @@ function renderBoard(ctx, state, cfg) {
     ctx.restore();
   }
 
-  // Ondas radiales de cascada / EMP / victoria
   effects.ripples.forEach(r => {
     ctx.save();
     const prog = 1 - r.life;
@@ -355,7 +377,6 @@ function renderBoard(ctx, state, cfg) {
     ctx.restore();
   });
 
-  // Bandas RGB glitch en impacto
   if (effects.glitchMs > 0) {
     ctx.save();
     ctx.globalAlpha = (effects.glitchMs / 360) * 0.32;
@@ -368,7 +389,6 @@ function renderBoard(ctx, state, cfg) {
     ctx.restore();
   }
 
-  // Alerta visual de últimos 15 s en Contrarreloj
   if (cfg.timed && state.started && !over && !won && state.timeLeftMs <= 15000) {
     ctx.save();
     ctx.globalAlpha = 0.25 + pulse * 0.45;
@@ -380,7 +400,6 @@ function renderBoard(ctx, state, cfg) {
     ctx.restore();
   }
 
-  // Textos flotantes neón
   effects.floats.forEach(ft => {
     ctx.save();
     ctx.globalAlpha = Math.min(1, ft.life * 1.3);
@@ -398,7 +417,7 @@ function renderBoard(ctx, state, cfg) {
 }
 
 // ==========================================
-// 4. FÁBRICA DEL MOTOR (API ESTÁNDAR ARCADE)
+// FÁBRICA DEL MOTOR
 // ==========================================
 function create(emit, fx, modeId = 'classic', diffId = 'easy') {
   const cfg = MINESWEEPER_MODES[modeId] || MINESWEEPER_MODES.classic;
@@ -420,6 +439,7 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
     lastWarnSec: 16,
     flagsUsed: 0,
     manualFlagsPlaced: 0,
+    empUses: 0,
     revealedCount: 0,
     safeTotal: cols * rows - mines,
     shieldCharges: cfg.enhanced ? 1 : 0,
@@ -432,8 +452,6 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
     effects: { ripples: [], floats: [], glitchMs: 0 },
   };
 
-  const profile = loadProfile();
-
   const stats = {
     minesLeft: mines,
     time: cfg.timed ? formatClock(state.timeLeftMs) : '00:00',
@@ -445,8 +463,9 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
     empMax: state.empMax,
     empReady: false,
     streak: 0,
-    winStreak: profile.winStreak || 0,
+    winStreak: getMinesweeperStreak(),
     unlockedNow: [],
+    wrongFlagsCount: 0,
     endReason: '',
     modeId: cfg.id,
     diffId: diff.id,
@@ -477,40 +496,6 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
 
   const inBounds = (x, y) => x >= 0 && x < cols && y >= 0 && y < rows;
 
-  const unlockAchievements = () => {
-    const p = loadProfile();
-    p.wins += 1;
-    p.winStreak += 1;
-    p.bestWinStreak = Math.max(p.bestWinStreak || 0, p.winStreak);
-
-    const newly = [];
-    const grant = id => {
-      if (!p.unlocked.includes(id)) {
-        p.unlocked.push(id);
-        newly.push(ACHIEVEMENTS[id].name);
-      }
-    };
-
-    grant('first_clear');
-    if (state.manualFlagsPlaced === 0) grant('no_flags');
-    if (state.elapsedMs / 1000 <= diff.speedTargetSec) grant('speed_runner');
-    if (cfg.enhanced && !state.shieldUsed) grant('iron_wall');
-    if (p.winStreak >= 3) grant('hot_streak');
-
-    saveProfile(p);
-    stats.winStreak = p.winStreak;
-    stats.unlockedNow = newly;
-  };
-
-  const resetWinStreak = () => {
-    const p = loadProfile();
-    if (p.winStreak > 0) {
-      p.winStreak = 0;
-      saveProfile(p);
-    }
-    stats.winStreak = 0;
-  };
-
   function checkVictory() {
     if (state.over || state.won || state.revealedCount < state.safeTotal) return false;
     state.won = true;
@@ -519,10 +504,10 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const c = state.grid[y][x];
-        if (c.mine && !c.flagged) {
+        if (c.mine) {
+          if (!c.flagged) state.flagsUsed++;
           c.flagged = true;
-          c.disarmed = true;
-          state.flagsUsed++;
+          c.verified = true;
           fx.burst((x + 0.5) * CELL, (y + 0.5) * CELL, '#00ff66', 4);
         }
       }
@@ -530,7 +515,20 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
 
     addRipple(cols / 2 - 0.5, rows / 2 - 0.5, '#00ff66', Math.max(cols, rows) * 0.7);
     addFloat('¡SECTOR SEGURO!', cols / 2 - 0.5, rows / 2 - 0.5, '#00ff66');
-    unlockAchievements();
+
+    const { winStreak, newly } = recordMinesweeperWin({
+      diffId: diff.id,
+      modeId: cfg.id,
+      enhanced: cfg.enhanced,
+      shieldUsed: state.shieldUsed,
+      manualFlags: state.manualFlagsPlaced,
+      empUses: state.empUses,
+      elapsedSec: state.elapsedMs / 1000,
+      speedTargetSec: diff.speedTargetSec,
+    });
+    stats.winStreak = winStreak;
+    stats.unlockedNow = newly.map(a => a.name);
+
     syncStats();
     emit('stats');
     emit('win');
@@ -543,23 +541,49 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
     engine.over = true;
     stats.endReason = reason;
     state.effects.glitchMs = 360;
-    resetWinStreak();
+    stats.winStreak = recordMinesweeperLoss();
 
+    const originX = hitX >= 0 ? hitX : cols / 2;
+    const originY = hitY >= 0 ? hitY : rows / 2;
+    let wrongFlags = 0;
+
+    // Revelado clásico completo: mina fatal, minas ocultas en onda, banderas OK y banderas falsas (✕)
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const c = state.grid[y][x];
-        if (c.mine && !c.disarmed) {
+        if (c.mine) {
+          if (x === hitX && y === hitY) {
+            c.revealed = true;
+            c.exploded = true;
+            c.anim = 1;
+            c.delay = 0;
+          } else if (c.disarmed) {
+            c.verified = true;
+          } else if (c.flagged) {
+            // Bandera correcta: se conserva marcada y se verifica en verde
+            c.verified = true;
+          } else {
+            // Mina oculta no marcada: se revela con onda progresiva
+            c.revealed = true;
+            c.delay = Math.min(360, Math.hypot(x - originX, y - originY) * 20);
+            c.anim = 0;
+          }
+        } else if (c.flagged) {
+          // Bandera errónea en celda sin mina: se tacha con ✕
+          c.wrongFlag = true;
           c.revealed = true;
           c.anim = 1;
-          if (x === hitX && y === hitY) c.exploded = true;
+          c.delay = 0;
+          wrongFlags++;
         }
       }
     }
+    stats.wrongFlagsCount = wrongFlags;
 
     if (hitX >= 0) {
       fx.burst((hitX + 0.5) * CELL, (hitY + 0.5) * CELL, '#ff004c', 18);
       fx.burst((hitX + 0.5) * CELL, (hitY + 0.5) * CELL, '#ffee00', 10);
-      addRipple(hitX, hitY, '#ff004c', 4.5);
+      addRipple(hitX, hitY, '#ff004c', Math.max(cols, rows) * 0.55);
     }
 
     syncStats();
@@ -630,6 +654,7 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
 
     state.streak = Math.min(12, state.streak + 1);
     state.streakTimer = 3600;
+    if (state.streak >= 6) unlock('overclock_6');
 
     const prevReady = state.empCharge >= state.empMax;
     const bonusStreak = state.streak >= 3 ? 1 : 0;
@@ -759,6 +784,7 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
     const mineTarget = frontierMines.length ? pick(frontierMines) : (anyMines.length ? pick(anyMines) : null);
 
     state.empCharge = 0;
+    state.empUses += 1;
     emit('scan');
 
     if (mineTarget) {
@@ -782,6 +808,43 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
     syncStats();
     emit('stats');
     engine.dirty = true;
+  }
+
+  function stepVisuals(dt) {
+    state.timeMs += dt;
+    let animating = false;
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const c = state.grid[y][x];
+        if (c.revealed && c.anim < 1) {
+          if (c.delay > 0) c.delay = Math.max(0, c.delay - dt);
+          else c.anim = Math.min(1, c.anim + dt / 180);
+          animating = true;
+        }
+      }
+    }
+
+    if (state.effects.glitchMs > 0) {
+      state.effects.glitchMs = Math.max(0, state.effects.glitchMs - dt);
+      animating = true;
+    }
+
+    for (let i = state.effects.ripples.length - 1; i >= 0; i--) {
+      state.effects.ripples[i].life -= dt / 460;
+      if (state.effects.ripples[i].life <= 0) state.effects.ripples.splice(i, 1);
+      else animating = true;
+    }
+
+    for (let i = state.effects.floats.length - 1; i >= 0; i--) {
+      state.effects.floats[i].y -= dt * 0.038;
+      state.effects.floats[i].life -= dt / 1000;
+      if (state.effects.floats[i].life <= 0) state.effects.floats.splice(i, 1);
+      else animating = true;
+    }
+
+    if (animating) engine.dirty = true;
+    return animating;
   }
 
   const engine = {
@@ -810,38 +873,12 @@ function create(emit, fx, modeId = 'classic', diffId = 'easy') {
       if (action === 'emp' || action === 'bomb') activateEmp();
     },
 
+    tickPostGame(dt) {
+      stepVisuals(dt);
+    },
+
     tick(dt) {
-      state.timeMs += dt;
-      let animating = false;
-
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const c = state.grid[y][x];
-          if (c.revealed && c.anim < 1) {
-            if (c.delay > 0) c.delay = Math.max(0, c.delay - dt);
-            else c.anim = Math.min(1, c.anim + dt / 170);
-            animating = true;
-          }
-        }
-      }
-
-      if (state.effects.glitchMs > 0) {
-        state.effects.glitchMs = Math.max(0, state.effects.glitchMs - dt);
-        animating = true;
-      }
-
-      for (let i = state.effects.ripples.length - 1; i >= 0; i--) {
-        state.effects.ripples[i].life -= dt / 420;
-        if (state.effects.ripples[i].life <= 0) state.effects.ripples.splice(i, 1);
-        else animating = true;
-      }
-
-      for (let i = state.effects.floats.length - 1; i >= 0; i--) {
-        state.effects.floats[i].y -= dt * 0.038;
-        state.effects.floats[i].life -= dt / 1000;
-        if (state.effects.floats[i].life <= 0) state.effects.floats.splice(i, 1);
-        else animating = true;
-      }
+      let animating = stepVisuals(dt);
 
       if (state.started && !state.over && !state.won) {
         state.elapsedMs += dt;

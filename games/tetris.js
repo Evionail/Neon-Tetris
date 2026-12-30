@@ -1,25 +1,23 @@
 import { CELL, block } from '../core/canvas.js';
+import { unlock } from '../core/achievements.js';
 
 const COLS = 10, ROWS = 20;
 
-// Paleta fija canónica (Modo Desafío)
 const PIECES = [
-  { type: 0, color: '#00f3ff', shape: ['0000', '1111', '0000', '0000'] }, // I
-  { type: 1, color: '#2979ff', shape: ['100', '111', '000'] },           // J
-  { type: 2, color: '#ff8800', shape: ['001', '111', '000'] },           // L
-  { type: 3, color: '#ffee00', shape: ['11', '11'] },                    // O
-  { type: 4, color: '#00ff66', shape: ['011', '110', '000'] },           // S
-  { type: 5, color: '#bc13fe', shape: ['010', '111', '000'] },           // T
-  { type: 6, color: '#ff004c', shape: ['110', '011', '000'] },           // Z
+  { type: 0, color: '#00f3ff', shape: ['0000', '1111', '0000', '0000'] },
+  { type: 1, color: '#2979ff', shape: ['100', '111', '000'] },
+  { type: 2, color: '#ff8800', shape: ['001', '111', '000'] },
+  { type: 3, color: '#ffee00', shape: ['11', '11'] },
+  { type: 4, color: '#00ff66', shape: ['011', '110', '000'] },
+  { type: 5, color: '#bc13fe', shape: ['010', '111', '000'] },
+  { type: 6, color: '#ff004c', shape: ['110', '011', '000'] },
 ];
 
-// Paleta dinámica neón (Modo Casual)
 const DYNAMIC_PALETTE = [
   '#00f3ff', '#2979ff', '#ff8800', '#ffee00', '#00ff66', '#bc13fe',
   '#ff004c', '#ff00de', '#00ffaa', '#ff5500', '#8c33ff', '#38bdf8',
 ];
 
-// Configuración modular de modos (M1 + M3 + Bomba Solar Táctica)
 export const TETRIS_MODES = {
   casual: {
     id: 'casual',
@@ -70,8 +68,6 @@ export const TETRIS_MODES = {
 };
 
 const BASE_POINTS = [0, 40, 100, 300, 1200];
-
-// Tablas de Wall & Floor Kicks (SRS simplificado)
 const KICKS_DEFAULT = [[0, 0], [-1, 0], [1, 0], [0, -1], [-1, -1], [1, -1], [-2, 0], [2, 0], [0, -2]];
 const KICKS_I = [[0, 0], [-1, 0], [1, 0], [-2, 0], [2, 0], [0, -1], [-1, -1], [1, -1], [0, -2]];
 
@@ -118,18 +114,15 @@ function drawBombCell(ctx, gx, gy, timeMs) {
   const pulse = 0.5 + 0.5 * Math.sin(timeMs * 0.015);
 
   ctx.save();
-  // Carcasa energética exterior
   ctx.shadowColor = '#ff004c';
   ctx.shadowBlur = 12 + pulse * 10;
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(px + 3, py + 3, CELL - 6, CELL - 6);
 
-  // Cámara oscura interior
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#180614';
   ctx.fillRect(px + 6, py + 6, CELL - 12, CELL - 12);
 
-  // Núcleo de plasma pulsante
   const cx = px + CELL / 2;
   const cy = py + CELL / 2;
   ctx.fillStyle = pulse > 0.55 ? '#ffee00' : '#ff004c';
@@ -199,24 +192,21 @@ function create(emit, fx, modeId = 'casual') {
 
   let piece = draw7();
   let next = draw7();
-  let stashedNext = null; // Guarda la pieza normal desplazada al invocar la bomba
-  let cascade = null;     // { timer, bx, by } durante la pausa de explosión
+  let stashedNext = null;
+  let cascade = null;
   let acc = 0;
   let elapsedMs = 0;
 
-  // Estado Lock Delay (M3)
   let grounded = false;
   let lockTimer = 0;
   let lockResets = 0;
 
-  // Estado DAS / ARR (M3)
   const held = { left: false, right: false, down: false };
   let moveDir = 0;
   let dasTimer = 0;
   let arrTimer = 0;
   let softTimer = 0;
 
-  // Efectos visuales en canvas
   const dropTrails = [];
   const clearFlashes = [];
   const floatTexts = [];
@@ -303,6 +293,7 @@ function create(emit, fx, modeId = 'casual') {
       piece.y++;
       acc = 0;
       stats.score += 1;
+      if (cfg.id === 'challenge' && stats.score >= 50000) unlock('tet_cyber_god');
       grounded = hits(piece, 0, 1);
       if (grounded) lockTimer = 0;
       emit('stats');
@@ -338,13 +329,7 @@ function create(emit, fx, modeId = 'casual') {
       if (colMoved) movedCols.push({ x, fromY: minFromY, toY: maxToY });
     }
     movedCols.forEach(c => {
-      dropTrails.push({
-        cols: [c.x],
-        fromY: c.fromY,
-        toY: c.toY,
-        color: '#ffee00',
-        life: 0.9,
-      });
+      dropTrails.push({ cols: [c.x], fromY: c.fromY, toY: c.toY, color: '#ffee00', life: 0.9 });
     });
   }
 
@@ -384,7 +369,16 @@ function create(emit, fx, modeId = 'casual') {
     stats.level = nextLevel;
     stats.reliefMs = getDropInterval(stats.level, stats.combo, cfg).relief;
 
-    // Carga de Energía Solar (las cascadas de la propia bomba no auto-recargan el reactor)
+    // Verificación de logros de Cyber Tetris
+    const toUnlock = [];
+    if (cleared >= 4) toUnlock.push('tet_quad');
+    if (fromCascade) toUnlock.push('tet_cascade');
+    if (stats.combo >= 4) toUnlock.push('tet_combo_4');
+    if (wasOverdrive && cleared >= 4) toUnlock.push('tet_overdrive_quad');
+    if (cfg.id === 'challenge' && stats.level >= 10) toUnlock.push('tet_challenge_10');
+    if (cfg.id === 'challenge' && stats.score >= 50000) toUnlock.push('tet_cyber_god');
+    if (toUnlock.length) unlock(toUnlock);
+
     let justFilledSolar = false;
     if (!fromCascade && !stats.bombQueued && !piece?.isBomb && stats.solar < cfg.solarMax) {
       const charge = cleared >= 4 ? 5 : cleared;
@@ -471,7 +465,6 @@ function create(emit, fx, modeId = 'casual') {
     }
 
     emit('explode');
-    // Micro-pausa cinemática antes de aplicar la gravedad por columna
     cascade = { timer: 165, bx, by };
     grounded = false;
     lockTimer = 0;
@@ -510,6 +503,7 @@ function create(emit, fx, modeId = 'casual') {
       dist++;
       stats.score += 2;
     }
+    if (cfg.id === 'challenge' && stats.score >= 50000) unlock('tet_cyber_god');
     if (dist > 0) {
       const cols = [];
       each(piece, x => { if (!cols.includes(x)) cols.push(x); });
@@ -620,7 +614,6 @@ function create(emit, fx, modeId = 'casual') {
         else animating = true;
       }
 
-      // Fase de pausa tras explosión antes de caer bloques por gravedad
       if (cascade) {
         cascade.timer -= dt;
         engine.dirty = true;
@@ -633,7 +626,6 @@ function create(emit, fx, modeId = 'casual') {
         return;
       }
 
-      // DAS / ARR lateral
       if (moveDir !== 0) {
         dasTimer += dt;
         if (dasTimer >= cfg.dasMs) {
@@ -645,7 +637,6 @@ function create(emit, fx, modeId = 'casual') {
         }
       }
 
-      // Soft Drop continuo
       if (held.down) {
         softTimer += dt;
         while (softTimer >= cfg.softDropMs) {
@@ -656,7 +647,6 @@ function create(emit, fx, modeId = 'casual') {
         }
       }
 
-      // Gravedad + Lock Delay (M3)
       const touching = hits(piece, 0, 1);
       if (touching) {
         grounded = true;
@@ -696,7 +686,6 @@ function create(emit, fx, modeId = 'casual') {
     draw(ctx) {
       ctx.save();
 
-      // Estelas luminosas de Hard Drop y de gravedad post-bomba
       dropTrails.forEach(t => {
         const y0 = Math.max(0, t.fromY) * CELL;
         const y1 = Math.min(ROWS, t.toY) * CELL;
@@ -709,16 +698,13 @@ function create(emit, fx, modeId = 'casual') {
       });
       ctx.globalAlpha = 1;
 
-      // Bloques fijados
       board.forEach((row, y) => row.forEach((color, x) => color && block(ctx, x, y, color)));
 
-      // Pieza fantasma + Pieza activa
       if (!engine.over && !cascade) {
         let depth = 0;
         while (!hits(piece, 0, depth + 1)) depth++;
 
         if (piece.isBomb) {
-          // Retícula táctica 3×3 en la zona exacta de impacto
           const gx = piece.x;
           const gy = piece.y + depth;
           const x0 = Math.max(0, gx - 1);
@@ -734,7 +720,6 @@ function create(emit, fx, modeId = 'casual') {
           ctx.fillStyle = 'rgba(255, 0, 76, 0.14)';
           ctx.fillRect(rx, ry, rw, rh);
 
-          // Resaltar bloques que serán destruidos
           for (let ty = y0; ty <= y1; ty++) {
             for (let tx = x0; tx <= x1; tx++) {
               if (board[ty]?.[tx]) {
@@ -801,7 +786,6 @@ function create(emit, fx, modeId = 'casual') {
         ctx.restore();
       }
 
-      // Ondas expansivas de la Bomba Solar
       shockwaves.forEach(sw => {
         ctx.save();
         const progress = 1 - sw.life;
@@ -817,7 +801,6 @@ function create(emit, fx, modeId = 'casual') {
         ctx.restore();
       });
 
-      // Destello dorado de impacto en el marco del tablero
       if (boardFlash > 0) {
         ctx.save();
         ctx.globalAlpha = boardFlash * 0.75;
@@ -829,7 +812,6 @@ function create(emit, fx, modeId = 'casual') {
         ctx.restore();
       }
 
-      // Destellos de limpieza de líneas
       clearFlashes.forEach(f => {
         ctx.save();
         ctx.globalAlpha = f.life * (f.isTetris ? 0.85 : 0.6);
@@ -840,7 +822,6 @@ function create(emit, fx, modeId = 'casual') {
         ctx.restore();
       });
 
-      // Textos flotantes neón
       floatTexts.forEach(ft => {
         ctx.save();
         ctx.globalAlpha = Math.min(1, ft.life * 1.3);
@@ -860,7 +841,6 @@ function create(emit, fx, modeId = 'casual') {
     preview(ctx) {
       ctx.save();
       if (next.isBomb) {
-        // Mini retícula 3×3 + Bomba 1×1 centrada en el canvas 5×3
         ctx.fillStyle = 'rgba(255, 0, 76, 0.16)';
         ctx.fillRect(1 * CELL + 2, 0 * CELL + 2, 3 * CELL - 4, 3 * CELL - 4);
         ctx.strokeStyle = 'rgba(255, 0, 76, 0.7)';
