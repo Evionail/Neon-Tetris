@@ -1,0 +1,3 @@
+{ "name": "Neon Arcade", "short_name": "Arcade", "start_url": "./", "display": "standalone", "orientation": "portrait",
+  "background_color": "#05050b", "theme_color": "#05050b",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
