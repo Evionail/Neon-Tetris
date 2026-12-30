@@ -1191,3 +1191,57 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .zoom-bar { flex-direction: column; padding: 10px; gap: 6px; border-radius: 12px; }
   .game-screen.is-pointer .board:not(.is-zoomed) { min-width: 0; }
 }
+
+/* ==========================================
+   BOTÓN DE ACTUALIZACIÓN PWA
+   ========================================== */
+@keyframes spinIcon {
+  to { transform: rotate(360deg); }
+}
+
+.home-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 243, 255, 0.32);
+  color: #cbd5e1;
+  font-family: Orbitron, system-ui, sans-serif;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.2s, color 0.2s, box-shadow 0.2s;
+}
+.update-pill:hover:not(:disabled) {
+  border-color: var(--blue);
+  color: var(--blue);
+  box-shadow: 0 0 18px rgba(0, 243, 255, 0.32);
+  transform: translateY(-1px);
+}
+.update-pill:active:not(:disabled) { transform: scale(0.96); }
+.update-pill:disabled { opacity: 0.7; cursor: wait; }
+
+.update-pill.has-update {
+  border-color: var(--green);
+  color: var(--green);
+  background: rgba(0, 38, 22, 0.85);
+  box-shadow: 0 0 20px rgba(0, 255, 102, 0.35);
+}
+
+.update-spin { display: inline-block; font-size: 0.95rem; line-height: 1; }
+.update-spin.spinning { animation: spinIcon 0.8s linear infinite; }
+
+.update-msg {
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  color: var(--yellow);
+}
